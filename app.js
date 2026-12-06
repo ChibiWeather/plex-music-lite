@@ -105,34 +105,67 @@ async function loadServers(force) {
   return S.servers;
 }
 
+// Hard timeout that works even if the browser never settles the request (seen on iOS Safari)
+const withTimeout = (p, ms, label) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(label || 'timed out')), ms))]);
+
 async function tryUri(uri, token, timeout) {
-  await getJSON(`${uri}/identity?${qs({ 'X-Plex-Token': token })}`, {}, timeout);
+  await withTimeout(getJSON(`${uri}/identity?${qs({ 'X-Plex-Token': token })}`, {}, timeout), timeout + 500, 'timed out');
   return uri;
 }
 
-async function connect(serverId) {
-  if (S.conn[serverId]) return S.conn[serverId];
+const connecting = {};
+function connect(serverId, onProgress) {
+  if (S.conn[serverId]) return Promise.resolve(S.conn[serverId]);
+  if (!connecting[serverId]) connecting[serverId] = quickConnect(serverId).catch(() => doConnect(serverId, onProgress)).finally(() => { delete connecting[serverId]; });
+  return connecting[serverId];
+}
+
+function describe(c) {
+  const kind = c.relay ? 'Plex relay' : c.local ? 'home network' : 'internet';
+  return `${kind} · ${c.protocol}://${c.address}:${c.port}`;
+}
+
+// Re-use the address that worked last time without asking plex.tv first
+async function quickConnect(serverId) {
   const saved = store.get('conn', {})[serverId];
-  if (saved) {
-    try { await tryUri(saved.uri, saved.token, 4000); return (S.conn[serverId] = saved); } catch {}
-  }
+  if (!saved) throw new Error('none');
+  await tryUri(saved.uri, saved.token, 3500);
+  return (S.conn[serverId] = saved);
+}
+
+async function doConnect(serverId, onProgress = () => {}) {
   const servers = await loadServers();
   const srv = servers.find(s => s.clientIdentifier === serverId);
   if (!srv) throw new Error('Server not found on your Plex account');
+  const save = uri => {
+    const info = { uri, token: srv.accessToken, name: srv.name };
+    S.conn[serverId] = info;
+    const all = store.get('conn', {}); all[serverId] = info; store.set('conn', all);
+    return info;
+  };
+  const manual = store.get('manual', {})[serverId];
+  const saved = store.get('conn', {})[serverId];
   const secure = location.protocol === 'https:';
-  const conns = (srv.connections || []).filter(c => !(secure && c.protocol === 'http'));
-  const groups = [conns.filter(c => c.local && !c.relay), conns.filter(c => !c.local && !c.relay), conns.filter(c => c.relay)];
-  for (const g of groups) {
-    if (!g.length) continue;
-    try {
-      const uri = await Promise.any(g.map(c => tryUri(c.uri, srv.accessToken, 6000)));
-      const info = { uri, token: srv.accessToken, name: srv.name };
-      S.conn[serverId] = info;
-      const all = store.get('conn', {}); all[serverId] = info; store.set('conn', all);
-      return info;
-    } catch {}
+  let cands = (srv.connections || []).map(c => ({ ...c, label: describe(c) }));
+  if (manual) cands.unshift({ uri: manual, label: 'address you entered · ' + manual, manual: true });
+  if (saved && !cands.some(c => c.uri === saved.uri)) cands.unshift({ uri: saved.uri, label: 'last working address' });
+  const blocked = secure ? cands.filter(c => c.protocol === 'http' || /^http:/.test(c.uri)) : [];
+  cands = cands.filter(c => !blocked.includes(c));
+  const report = cands.map(c => ({ label: c.label, state: 'trying…' }));
+  blocked.forEach(c => report.push({ label: c.label, state: 'skipped: insecure (http) address, Safari blocks it from an https page' }));
+  onProgress(report);
+  if (!cands.length) { const e = new Error(`No secure address for "${srv.name}".`); e.report = report; e.httpOnly = blocked.length > 0; throw e; }
+
+  // Try every address at once. Prefer a direct one; only settle for the relay if nothing direct works.
+  let relayWin = null;
+  const attempts = cands.map((c, i) => tryUri(c.uri, srv.accessToken, c.relay ? 12000 : 9000)
+    .then(uri => { report[i].state = 'OK'; onProgress(report); if (c.relay) { relayWin = uri; throw new Error('relay'); } return uri; },
+          err => { report[i].state = 'failed: ' + (err.name === 'AbortError' ? 'timed out' : err.message === 'Load failed' || err.message === 'Failed to fetch' ? 'unreachable' : err.message); onProgress(report); throw err; }));
+  try { return save(await Promise.any(attempts)); }
+  catch {
+    if (relayWin) return save(relayWin);
+    const e = new Error(`Can't reach "${srv.name}" from this device.`); e.report = report; e.httpOnly = blocked.length > 0; throw e;
   }
-  throw new Error(`Can't reach server "${srv.name}". Is it online?`);
 }
 
 async function pms(serverId, path, params = {}) {
@@ -185,25 +218,78 @@ function rememberStationArt(st, thumb) {
   if (!st || !thumb) return; const all = store.get('stationArt', {});
   if (all[stationId(st)] !== thumb) { all[stationId(st)] = thumb; store.set('stationArt', all); }
 }
-const getRootStations = () => cached('rootStations', () => eachLib(async l => {
-  const { folders } = await listFolder(l.serverId, folderPath(l.key));
-  return folders.map(f => ({ ...f, lib: l.title }));
-}));
+async function fetchRootStations() {
+  return eachLib(async l => {
+    const { folders } = await listFolder(l.serverId, folderPath(l.key));
+    return folders.map(f => ({ ...f, lib: l.title, thumb: f.thumb }));
+  });
+}
+// Shows the remembered list instantly, then refreshes it quietly in the background
+async function getRootStations() {
+  if (S.cache.rootStations) return S.cache.rootStations;
+  const saved = store.get('rootStations');
+  if (saved && saved.items && saved.items.length) {
+    S.cache.rootStations = saved;
+    fetchRootStations().then(fresh => {
+      if (!fresh.items.length) return;
+      const changed = JSON.stringify(fresh.items.map(stationId)) !== JSON.stringify(saved.items.map(stationId));
+      S.cache.rootStations = fresh; store.set('rootStations', { items: fresh.items, errs: [] });
+      if (changed && location.hash === '#/stations') views.stations();
+    }).catch(() => {});
+    return saved;
+  }
+  const fresh = await fetchRootStations();
+  S.cache.rootStations = fresh; store.set('rootStations', { items: fresh.items, errs: [] });
+  return fresh;
+}
+
+/* Find real album art for a station by peeking into the folder (a few requests at most) */
+const artQueue = []; let artBusy = 0;
+function wantArt(st, el) { artQueue.push({ st, el }); pumpArt(); }
+function pumpArt() {
+  while (artBusy < 3 && artQueue.length) {
+    const { st, el } = artQueue.shift(); artBusy++;
+    findArt(st).then(thumb => { if (thumb) { rememberStationArt(st, thumb); showArt(el, st); } })
+      .catch(() => {}).finally(() => { artBusy--; pumpArt(); });
+  }
+}
+async function findArt(st) {
+  let paths = [st.path];
+  for (let depth = 0; depth < 3 && paths.length; depth++) {
+    const { folders, tracks } = await listFolder(st.sid, paths[0]);
+    const t = tracks.find(x => x.parentThumb || x.thumb); if (t) return t.parentThumb || t.thumb;
+    const f = folders.find(x => x.thumb); if (f) return f.thumb;
+    paths = folders.map(x => x.path);
+  }
+  return null;
+}
+function showArt(el, st) {
+  const a = stationArt(st); if (!a || !el) return;
+  const ph = el.querySelector('.ph'); if (!ph) return;
+  const im = new Image(); im.className = 'sart'; im.alt = ''; im.onload = () => ph.replaceWith(im); im.src = a;
+}
+const artObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) { artObserver.unobserve(e.target); const st = screenStations[+e.target.dataset.station]; if (st) wantArt(st, e.target); }
+}, { rootMargin: '200px' }) : null;
 
 let screenStations = [];
-const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 function stationTiles(list) {
   screenStations = list;
   const cur = S.station && stationId(S.station);
-  return `<div class="grid stations">${list.map((st, i) => {
+  const html = `<ul class="slist">${list.map((st, i) => {
     const art = stationArt(st);
-    return `<div class="station${stationId(st) === cur ? ' on' : ''}" data-station="${i}">
-      <div class="art" style="background:${art ? `#222 url('${esc(art)}') center/cover` : `linear-gradient(135deg,hsl(${hue(st.title)},55%,38%),hsl(${(hue(st.title) + 50) % 360},55%,22%))`}">
-        ${art ? '' : `<span class="letter">${esc((st.title || '?')[0].toUpperCase())}</span>`}
-        <span class="playbadge">${stationId(st) === cur ? '♪' : '▶'}</span></div>
-      <div class="row"><div class="t ellipsis" title="${esc(st.title)}">${esc(st.title)}</div>
-      <button class="open" data-open="${i}" title="Open folder" aria-label="Open ${esc(st.title)}">›</button></div></div>`;
-  }).join('') || '<div class="empty">No folders found.</div>'}</div>`;
+    const on = stationId(st) === cur;
+    return `<li class="srow${on ? ' on' : ''}" data-station="${i}">
+      <span class="snum">${String(i + 1).padStart(2, '0')}</span>
+      ${art ? `<img class="sart" src="${esc(art)}" alt="" loading="lazy">` : `<div class="sart ph">♪</div>`}
+      <div class="sname">${esc(st.title)}${on ? '<div class="snow">▶ playing</div>' : ''}</div>
+      <button class="open" data-open="${i}" aria-label="Open ${esc(st.title)}">›</button></li>`;
+  }).join('') || '<div class="empty">No folders found.</div>'}</ul>`;
+  setTimeout(() => document.querySelectorAll('.srow').forEach(el => {
+    const st = screenStations[+el.dataset.station];
+    if (st && !stationArt(st) && el.querySelector('.ph')) artObserver ? artObserver.observe(el) : wantArt(st, el);
+  }));
+  return html;
 }
 
 let stationRun = 0;
@@ -279,7 +365,7 @@ const views = {
   async stations() {
     loading(); const data = await getRootStations();
     const libs = [...new Set(data.items.map(s => s.lib))];
-    main().innerHTML = `<h1>Stations</h1><p class="muted" style="margin-top:-6px">Tap a folder to play it on shuffle. Tap › to see the folders inside.</p>
+    main().innerHTML = `<h1>Stations</h1>
       ${errBox(data.errs)}${stationTiles(data.items)}`;
     if (libs.length > 1) { /* group labels */
       document.querySelectorAll('.station').forEach((el, i) => { el.title = data.items[i].lib; });
@@ -304,14 +390,14 @@ const views = {
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
     main().innerHTML = `<div class="now">
       <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
-      <div class="now-station">${S.station ? '📻 ' + esc(S.station.title) : 'Now playing'}</div>
+      <div class="now-station">${S.station ? esc(S.station.title) : 'none'}</div>
       <img class="now-art" src="${esc(art)}" alt="">
       <div class="now-title ellipsis">${esc(t.title)}</div>
       <div class="now-artist ellipsis">${esc(t.originalTitle || t.grandparentTitle || '')}</div>
       <div class="now-album ellipsis muted">${esc(t.parentTitle || '')}${t.parentYear ? ' · ' + t.parentYear : ''}</div>
       <div class="np-seek now-seek"><span class="tc">0:00</span><input class="seek2" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="td">0:00</span></div>
       <div class="now-controls">
-        <button data-act="toggleShuffle" class="sm ${player.shuffled() ? 'on' : ''}" aria-label="Shuffle">🔀</button>
+        <button data-act="toggleShuffle" class="sm ${player.shuffled() ? 'on' : ''}" aria-label="Shuffle"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 4.8C14.3 16 15.5 17 17.5 17H21M17.5 4L21 7l-3.5 3M17.5 14l3.5 3-3.5 3M3 17h3.5c1.4 0 2.4-.5 3.2-1.4M14.3 8.4C15.1 7.5 16.1 7 17.5 7H21"/></svg></button>
         <button data-act="prev" aria-label="Previous">⏮</button>
         <button data-act="playPause" class="big pp2" aria-label="Play/Pause">${player.paused() ? '▶' : '⏸'}</button>
         <button data-act="next" aria-label="Next">⏭</button>
@@ -337,7 +423,7 @@ const views = {
     const a = tag(sid, meta.Metadata)[0] || {}; const albums = tag(sid, kids.Metadata).sort((x, y) => (y.year || 0) - (x.year || 0));
     main().innerHTML = `${back()}<div class="hero round"><img src="${esc(img(a, a.thumb, 400))}" alt="">
       <div class="meta"><div class="muted">Artist</div><h1>${esc(a.title)}</h1><div class="muted">${albums.length} albums</div>
-      <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">🔀 Shuffle</button></div></div></div>
+      <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">⤮ Shuffle</button></div></div></div>
       <h2>Albums</h2><div class="grid">${albums.map(m => card(m, 'album')).join('') || '<div class="empty">No albums.</div>'}</div>`;
     const leaves = async () => tag(sid, (await pms(sid, `/library/metadata/${rk}/allLeaves`)).Metadata);
     main().dataset.ctx = '';
@@ -353,7 +439,7 @@ const views = {
       <div class="meta"><div class="muted">Album</div><h1>${esc(a.title)}</h1>
       <div><a href="#/artist/${esc(sid)}/${esc(a.parentRatingKey)}"><b>${esc(a.parentTitle)}</b></a>
       <span class="muted">${a.year ? ' · ' + a.year : ''} · ${tracks.length} songs · ${Math.round(total / 60000)} min</span></div>
-      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">🔀 Shuffle</button></div></div></div>
+      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
       ${trackRows(tracks, { showArtist: tracks.some(t => t.originalTitle) })}`;
     setList(tracks);
   },
@@ -372,7 +458,7 @@ const views = {
     const p = tag(sid, meta.Metadata)[0] || {}; const tracks = tag(sid, items.Metadata);
     main().innerHTML = `${back()}<div class="hero"><img src="${esc(img(p, p.composite || p.thumb, 400))}" alt="">
       <div class="meta"><div class="muted">Playlist</div><h1>${esc(p.title)}</h1><div class="muted">${tracks.length} songs</div>
-      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">🔀 Shuffle</button></div></div></div>
+      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
       ${trackRows(tracks, { withArt: true })}`;
     setList(tracks);
   },
@@ -392,19 +478,43 @@ const views = {
         <div class="libs muted">Connecting…</div></div>`).join('') || '<div class="empty">No Plex servers found on this account.</div>'}</div>
       <div class="toolbar" style="margin-top:20px"><button class="btn" data-act="saveLibs">Save</button>
       <button class="btn ghost" data-act="signOut">Sign out</button></div>`;
-    for (const s of servers) {
-      const box = $(`.server[data-sid="${CSS.escape(s.clientIdentifier)}"] .libs`);
-      connect(s.clientIdentifier).then(() => pms(s.clientIdentifier, '/library/sections')).then(mc => {
-        const libs = (mc.Directory || []).filter(d => d.type === 'artist');
-        box.classList.remove('muted');
-        box.innerHTML = libs.length ? libs.map(l => {
-          const on = S.selected.some(x => x.serverId === s.clientIdentifier && x.key === l.key);
-          return `<label><input type="checkbox" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}" ${on ? 'checked' : ''}> ${esc(l.title)}</label>`;
-        }).join('') : '<span class="muted">No music libraries on this server.</span>';
-      }).catch(e => { box.innerHTML = `<span class="err">${esc(e.message)}</span>`; });
-    }
+    servers.forEach(s => connectBox(s));
   },
 };
+
+function connectBox(s) {
+  const box = $(`.server[data-sid="${CSS.escape(s.clientIdentifier)}"] .libs`); if (!box) return;
+  const showReport = (report, title) => `<div class="muted">${esc(title)}</div><ul class="conn-report">${report.map(r =>
+    `<li><span class="${r.state === 'OK' ? 'ok' : r.state.startsWith('trying') ? '' : 'err'}">${esc(r.state)}</span> <span class="muted">${esc(r.label)}</span></li>`).join('')}</ul>`;
+  box.classList.add('muted'); box.innerHTML = 'Connecting…';
+  connect(s.clientIdentifier, report => { if (!S.conn[s.clientIdentifier]) box.innerHTML = showReport(report, 'Connecting…'); })
+    .then(() => pms(s.clientIdentifier, '/library/sections')).then(mc => {
+      const libs = (mc.Directory || []).filter(d => d.type === 'artist');
+      box.classList.remove('muted');
+      box.innerHTML = libs.length ? libs.map(l => {
+        const on = S.selected.some(x => x.serverId === s.clientIdentifier && x.key === l.key);
+        return `<label><input type="checkbox" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}" ${on ? 'checked' : ''}> ${esc(l.title)}</label>`;
+      }).join('') : '<span class="muted">No music libraries on this server.</span>';
+    }).catch(e => {
+      box.classList.remove('muted');
+      const sid = esc(s.clientIdentifier);
+      box.innerHTML = `<p class="err" style="margin:4px 0 8px">${esc(e.message)}</p>
+        ${e.report ? showReport(e.report, 'What I tried:') : ''}
+        <div class="help muted">
+          <b>Things that usually fix it</b>
+          <ol>
+            <li>On the Plex server: Settings → Remote Access → make sure it says <i>Fully accessible outside your network</i>.</li>
+            <li>Settings → Network → <i>Secure connections</i> = <b>Preferred</b>${e.httpOnly ? ' (your server only offered insecure addresses, so this is likely the problem)' : ''}.</li>
+            <li>If your Wi-Fi router blocks "plex.direct" addresses (DNS rebinding protection), try on mobile data, or allow plex.direct in the router.</li>
+          </ol>
+        </div>
+        <div class="toolbar" style="margin:10px 0 0">
+          <button class="btn ghost" data-retry="${sid}">Retry</button>
+          <input class="field grow" data-manual-for="${sid}" placeholder="Or type the server address, e.g. https://…plex.direct:32400">
+          <button class="btn ghost" data-manual-save="${sid}">Use address</button>
+        </div>`;
+    });
+}
 
 async function doSearch(q) {
   S.cache.lastQuery = q; const out = $('#results'); if (!out) return;
@@ -606,7 +716,7 @@ const actions = {
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
   saveLibs() {
-    S.station = null; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
+    S.station = null; store.del('rootStations'); S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
       serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
     store.set('libs', S.selected); S.cache = {};
     location.hash = S.selected.length ? '#/stations' : '#/settings';
@@ -614,6 +724,12 @@ const actions = {
 };
 
 document.addEventListener('click', e => {
+  const rt = e.target.closest('[data-retry]'); if (rt) { const s = S.servers.find(x => x.clientIdentifier === rt.dataset.retry); delete S.conn[rt.dataset.retry]; return s && connectBox(s); }
+  const ms = e.target.closest('[data-manual-save]'); if (ms) {
+    const sid = ms.dataset.manualSave; const v = $(`[data-manual-for="${CSS.escape(sid)}"]`).value.trim().replace(/\/+$/, '');
+    const all = store.get('manual', {}); if (v) all[sid] = /^https?:\/\//.test(v) ? v : 'https://' + v; else delete all[sid]; store.set('manual', all);
+    delete S.conn[sid]; const s = S.servers.find(x => x.clientIdentifier === sid); return s && connectBox(s);
+  }
   const qrm = e.target.closest('[data-qrm]'); if (qrm) { e.stopPropagation(); return player.remove(+qrm.dataset.qrm); }
   const qp = e.target.closest('[data-qpos]'); if (qp) return player.jump(+qp.dataset.qpos);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) { e.preventDefault(); return actions[a.dataset.act](); }
