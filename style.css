@@ -264,3 +264,45 @@ h2::before{content:"# ";color:#555}
 .librow:last-child{border-bottom:0}
 .librow .rolesel{flex:none;font-size:14px;padding:8px 10px;font-family:var(--mono)}
 .rolesel.saved{border-color:#5fd38d}
+
+/* ===== cozy woodland theme (matches Keith's chipmunk art) ===== */
+:root{--bg:#1b130e;--panel:#261b14;--panel2:#33251b;--text:#f4e8d4;--muted:#b39c82;--accent:#e3a947;--leaf:#7f9a52;--line:#3a2a1e}
+html,body{background:var(--bg);color:var(--text)}
+#nav{background:#140e0a;border-color:var(--line)}
+#nav a{color:var(--muted)}
+#nav a.on{background:var(--panel2);color:var(--accent)}
+@media (max-width:800px){#nav a.on{background:none}}
+#nav .brand{color:var(--text)}
+h1{color:var(--text)} h1::before,h2::before{color:#6e5843}
+.field{background:var(--panel2);border-color:var(--line);color:var(--text)}
+.btn{background:var(--accent);color:#2a1a0c}
+.btn.ghost{background:var(--panel2);color:var(--text)}
+.server{background:var(--panel)}
+.librow{border-color:var(--line)}
+#player{background:#1f1610;border-color:var(--line)}
+#queue{background:#1f1610;border-color:var(--line)}
+.np-controls button.big,.now-controls button.big{background:var(--text);color:#2a1a0c}
+.srow{border-color:var(--line)} .srow:nth-child(even){background:#21170f} .srow:hover{background:#2b1f16}
+.sname{color:var(--text)} .smeta{color:var(--muted)}
+.tracks li:hover,.rows li:hover{background:var(--panel)}
+.chip{background:rgba(244,232,212,.1)}
+.now-bg{filter:blur(60px) brightness(.32) sepia(.35)}
+
+/* chipmunk menu art */
+.munk{width:56px;height:56px;object-fit:contain;flex:none;filter:drop-shadow(0 2px 4px #0006);transition:transform .25s}
+.nav-munk{width:34px;height:34px;opacity:.55;filter:grayscale(.35) drop-shadow(0 1px 2px #0006)}
+#nav a.on .nav-munk{opacity:1;filter:drop-shadow(0 1px 3px #0008);animation:bob 2.4s ease-in-out infinite}
+@media (min-width:801px){#nav .ic{width:34px}}
+.home-menu a{padding:8px 6px;border-color:var(--line);color:var(--text)}
+.home-menu a:hover{background:#241911}
+.home-menu a:hover .munk,.home-menu a:active .munk{transform:rotate(-5deg) scale(1.08)}
+.home-menu .hname{font-size:18px}
+.home-menu .hhint{color:var(--muted)}
+
+/* home banner */
+.banner{position:relative;border-radius:14px;overflow:hidden;margin:0 0 10px;box-shadow:0 10px 30px #0007}
+.banner img{display:block;width:100%;aspect-ratio:16/8;object-fit:cover;object-position:30% 40%}
+.banner::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(27,19,14,.85))}
+.banner .bubble{position:absolute;left:12px;bottom:12px;z-index:1;margin:0;background:rgba(27,19,14,.78);border-color:#4a3524;color:var(--text);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.banner .bubble::before{display:none}
+.mosaic .tile{background:var(--panel)}

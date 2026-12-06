@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.8.0';
+const APP = 'Plex Music Lite', VER = '0.9.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -371,13 +371,13 @@ const views = {
     if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
     main().innerHTML = `<div class="home">
-      <div class="hello">${MASCOT}<div class="bubble">hi! what are we<br>listening to? <span class="cursor">▍</span></div></div>
+      <div class="banner"><img src="art/banner.webp" alt=""><div class="bubble">what are we listening to? <span class="cursor">▍</span></div></div>
       <div class="home-menu">
         ${row('', 'shuffle', 'shuffle all', 'everything, mixed', 'shuffleEverything')}
         ${row('#/artists', 'artists', 'artists', '')}
         ${row('#/stations', 'stations', 'playlists', '')}
         ${row('#/songs', 'songs', 'songs', '')}
-        ${shelves.map((l, i) => row(`#/shelf/${i}`, isBookLib(l.title) ? 'books' : 'talk', esc(l.title.toLowerCase()), '')).join('')}
+        ${shelves.map((l, i) => row(`#/shelf/${i}`, shelfIcon(l.title), esc(l.title.toLowerCase()), '')).join('')}
         ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
       </div>
       <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(8)}</div></div>`;
@@ -613,7 +613,12 @@ const SHAPES = {
   settings: `<rect x="6" y="5" width="20" height="22" rx="7" ${F('var(--c-set)')}/><circle cx="10.5" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="9.5" r="1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 17)}`,
 };
 const ICONS = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, chibi(v)]));
-const BIG = k => chibi(SHAPES[k], 40);
+// Keith's chipmunk art (art/*.webp) for menus
+const ART = { shuffle: 'acorn', artists: 'vinyl', stations: 'lantern', songs: 'radio', books: 'story', talk: 'story', language: 'tutor',
+  home: 'acorn', search: 'tutor', now: 'radio', settings: 'vinyl' };
+const pic = (k, cls = 'munk') => `<img class="${cls}" src="art/${ART[k] || 'acorn'}-sm.webp" alt="" draggable="false">`;
+const BIG = k => pic(k);
+const shelfIcon = t => /language|lesson|learn|course|vocab|spanish|french|japanese|russian|german/i.test(t || '') ? 'language' : 'books';
 
 // Home mascot: an original little mochi with headphones
 const MASCOT = `<svg class="mascot" viewBox="0 0 120 110" width="104" height="96" fill="none" stroke="#2a2420" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
@@ -626,7 +631,7 @@ const MASCOT = `<svg class="mascot" viewBox="0 0 120 110" width="104" height="96
   <path d="M55 78q5 5 10 0" stroke-width="2.6"/>
   <g class="m-note"><path d="M102 22v-14l10 3" stroke="#d4a24c" stroke-width="3"/><circle cx="98" cy="23" r="4.5" fill="#d4a24c" stroke="none"/></g>
 </svg>`;
-document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ICONS[a.dataset.tab]) ic.innerHTML = ICONS[a.dataset.tab]; });
+document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ART[a.dataset.tab]) ic.innerHTML = pic(a.dataset.tab, 'munk nav-munk'); });
 
 /* ---------- router ---------- */
 async function route() {
