@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.1';
+const APP = 'Chibimonk', VER = '0.9.2';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -73,7 +73,7 @@ async function waitForPin(pin, authUrl, w) {
     if (p && p.authToken) {
       S.token = p.authToken; store.set('token', S.token); store.del('pendingPin');
       try { w && w.close(); } catch {}
-      location.hash = S.selected.length ? '#/home' : '#/settings';
+      location.hash = '#/home';
       return route();
     }
     await new Promise(r => setTimeout(r, 2000));
@@ -614,7 +614,7 @@ const SHAPES = {
 };
 const ICONS = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, chibi(v)]));
 // Keith's chipmunk art (art/*.webp) for menus
-const ART = { shuffle: 'acorn', artists: 'vinyl', stations: 'lantern', songs: 'radio', books: 'story', talk: 'story', language: 'tutor',
+const ART = { shuffle: 'acorn', artists: 'vinyl', stations: 'lantern', songs: 'radio', books: 'story', talk: 'story', language: 'armchair',
   home: 'acorn', search: 'tutor', now: 'radio', settings: 'vinyl' };
 const pic = (k, cls = 'munk') => `<img class="${cls}" src="art/${ART[k] || 'acorn'}-sm.webp" alt="" draggable="false">`;
 const BIG = k => pic(k);
