@@ -1,6 +1,6 @@
 {
-  "name": "Plex Music Lite",
-  "short_name": "Music",
+  "name": "Chibimonk",
+  "short_name": "Chibimonk",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

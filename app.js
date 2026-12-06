@@ -1,8 +1,8 @@
-/* Plex Music Lite: a simple, flat music player for Plex Media Server.
+/* Chibimonk: a simple, flat music player for Plex Media Server.
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.9.0';
+const APP = 'Chibimonk', VER = '0.9.1';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -85,7 +85,7 @@ function renderLogin(msg = '') {
   $('#nav').hidden = true;
   $('#main').style.marginLeft = '0';
   $('#main').innerHTML = `<div class="notice" style="margin:10vh auto">
-    <h1>Plex Music Lite</h1>
+    <h1>Chibimonk</h1>
     <p>Sign in with your Plex account, then pick which servers and music libraries to use.</p>
     ${msg ? `<p class="err">${esc(msg)}</p>` : ''}
     <button class="btn" data-act="signIn">Sign in with Plex</button></div>`;

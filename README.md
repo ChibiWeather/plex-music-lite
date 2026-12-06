@@ -1,4 +1,4 @@
-# Plex Music Lite
+# Chibimonk
 
 A simple music player for Plex, made for iPhone and iPad (works in any browser too).
 
