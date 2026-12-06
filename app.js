@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.1.0';
+const APP = 'Plex Music Lite', VER = '0.4.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -477,7 +477,8 @@ const views = {
         <h3>${esc(s.name)} ${s.owned ? '' : '<span class="muted" style="font-weight:400">(shared with you)</span>'}</h3>
         <div class="libs muted">Connecting…</div></div>`).join('') || '<div class="empty">No Plex servers found on this account.</div>'}</div>
       <div class="toolbar" style="margin-top:20px"><button class="btn" data-act="saveLibs">Save</button>
-      <button class="btn ghost" data-act="signOut">Sign out</button></div>`;
+      <button class="btn ghost" data-act="signOut">Sign out</button></div>
+      <p class="muted" style="font-family:var(--mono);font-size:13px;margin-top:28px">version ${VER} · <button class="linkish" data-act="forceUpdate">check for update</button></p>`;
     servers.forEach(s => connectBox(s));
   },
 };
@@ -708,6 +709,7 @@ const player = (() => {
 const actions = {
   signIn: () => signIn().catch(e => renderLogin(`Couldn't reach plex.tv: ${e.message}`)),
   signOut,
+  forceUpdate,
   cancelSignIn: () => { store.del('pendingPin'); renderLogin(); },
   back: () => history.length > 1 ? history.back() : (location.hash = '#/stations'),
   retry: route,
@@ -742,7 +744,21 @@ document.addEventListener('click', e => {
 });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // When a new version takes over, reload once so the new files are used straight away
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update(); });
+  }).catch(() => {});
+}
+async function forceUpdate() {
+  try {
+    const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : [];
+    await Promise.all(regs.map(r => r.unregister()));
+    if (window.caches) await Promise.all((await caches.keys()).map(k => caches.delete(k)));
+  } catch {}
+  location.replace(location.pathname + '?v=' + Date.now() + location.hash);
 }
 // hide broken cover images instead of showing the broken-image icon
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.removeAttribute('src'); }, true);
