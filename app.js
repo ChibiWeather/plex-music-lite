@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.2';
+const APP = 'Chibimonk', VER = '0.9.5';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -371,7 +371,7 @@ const views = {
     if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
     main().innerHTML = `<div class="home">
-      <div class="banner"><img src="art/banner.webp" alt=""><div class="bubble">what are we listening to? <span class="cursor">▍</span></div></div>
+      <div class="hometitle"><div class="ht-name">Chibimonk</div><div class="ht-sub">what are we listening to? <span class="cursor">▍</span></div></div>
       <div class="home-menu">
         ${row('', 'shuffle', 'shuffle all', 'everything, mixed', 'shuffleEverything')}
         ${row('#/artists', 'artists', 'artists', '')}
@@ -380,13 +380,7 @@ const views = {
         ${shelves.map((l, i) => row(`#/shelf/${i}`, shelfIcon(l.title), esc(l.title.toLowerCase()), '')).join('')}
         ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
       </div>
-      <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(8)}</div></div>`;
-    let albums = S.cache.homeAlbums;
-    if (!albums) { try { albums = S.cache.homeAlbums = await randomAlbums(18); } catch { albums = []; } }
-    const m = $('#mosaic'); if (!m) return;
-    screenAlbums = albums;
-    m.innerHTML = albums.map((a, i) => `<button class="tile" data-album="${i}" title="${esc(a.title)} · ${esc(a.parentTitle)}">
-      <img src="${esc(img(a, a.thumb, 300))}" alt="" loading="lazy"></button>`).join('');
+      </div>`;
   },
   async songs() {
     main().innerHTML = `<h1>Songs</h1><div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
@@ -427,12 +421,12 @@ const views = {
   async now() {
     const t = player.current();
     if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br><a class="btn" href="#/stations">Pick a station</a></div>`; return; }
-    const art = img(t, t.parentThumb || t.thumb, 900);
+    const art = img(t, t.parentThumb || t.thumb, 900) || 'art/radio.webp';
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
     main().innerHTML = `<div class="now">
       <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
       <div class="now-station">${S.station ? esc(S.station.title) : 'none'}</div>
-      <img class="now-art" src="${esc(art)}" alt="">
+      <img class="now-art" src="${esc(art)}" alt="" data-fallback="art/radio.webp">
       <div class="now-title ellipsis">${esc(t.title)}</div>
       <div class="now-artist ellipsis">${esc(t.originalTitle || t.grandparentTitle || '')}</div>
       <div class="now-album ellipsis muted">${esc(t.parentTitle || '')}${t.parentYear ? ' · ' + t.parentYear : ''}</div>
@@ -452,7 +446,22 @@ const views = {
   },
   async artists() {
     loading(); const data = await getArtists();
-    listView({ title: 'Artists', data, kind: 'artist', sorts: [['title', 'A–Z']] });
+    const all = data.items.slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    main().innerHTML = `<div class="pagehead"><img src="art/vinyl.webp" alt=""><div><h1>Artists</h1><div class="muted" id="cnt"></div></div></div>
+      <div class="toolbar"><input class="field grow" id="filter" type="search" placeholder="filter artists…" value="${esc(S.cache.artistQ || '')}"></div>
+      ${errBox(data.errs)}<ul class="alist" id="alist"></ul>`;
+    const draw = () => {
+      const q = (S.cache.artistQ = $('#filter').value.trim()).toLowerCase();
+      const list = all.filter(a => !q || (a.title || '').toLowerCase().includes(q));
+      let last = '';
+      $('#cnt').textContent = `${list.length} artists`;
+      $('#alist').innerHTML = list.map(a => {
+        const L = (sortKey(a)[0] || '#').toUpperCase(); const letter = /[A-Z]/.test(L) ? L : '#';
+        const head = letter !== last ? `<li class="aletter">${(last = letter)}</li>` : '';
+        return `${head}<li data-go="#/artist/${esc(a._s)}/${esc(a.ratingKey)}">${esc(a.title)}</li>`;
+      }).join('') || '<li class="empty">No artists.</li>';
+    };
+    $('#filter').oninput = draw; draw();
   },
   async albums() {
     loading(); const data = await getAlbums();
@@ -462,7 +471,7 @@ const views = {
     loading();
     const [meta, kids] = await Promise.all([pms(sid, `/library/metadata/${rk}`), pms(sid, `/library/metadata/${rk}/children`)]);
     const a = tag(sid, meta.Metadata)[0] || {}; const albums = tag(sid, kids.Metadata).sort((x, y) => (y.year || 0) - (x.year || 0));
-    main().innerHTML = `${back()}<div class="hero round"><img src="${esc(img(a, a.thumb, 400))}" alt="">
+    main().innerHTML = `${back()}<div class="hero"><img class="munkhero" src="art/vinyl.webp" alt="">
       <div class="meta"><div class="muted">Artist</div><h1>${esc(a.title)}</h1><div class="muted">${albums.length} albums</div>
       <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">⤮ Shuffle</button></div></div></div>
       <h2>Albums</h2><div class="grid">${albums.map(m => card(m, 'album')).join('') || '<div class="empty">No albums.</div>'}</div>`;
@@ -712,7 +721,7 @@ const player = (() => {
     const t = cur(); $('#player').hidden = !t; if (!t) return;
     $('#npTitle').textContent = t.title;
     $('#npArtist').textContent = [t.originalTitle || t.grandparentTitle, t.parentTitle].filter(Boolean).join(' · ');
-    $('#npArt').src = img(t, t.parentThumb || t.thumb, 120);
+    $('#npArt').src = img(t, t.parentThumb || t.thumb, 120) || 'art/radio-sm.webp';
     $('#ppBtn').textContent = audio.paused ? '▶' : '⏸';
     if ($('.pp2')) $('.pp2').textContent = audio.paused ? '▶' : '⏸';
     document.querySelectorAll('[data-act=toggleShuffle]').forEach(b => b.classList.toggle('on', shuffle));
@@ -859,5 +868,8 @@ async function forceUpdate() {
 }
 if (store.get('allLibs', []).length) computeSelected();
 // hide broken cover images instead of showing the broken-image icon
-document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.removeAttribute('src'); }, true);
+document.addEventListener('error', e => {
+  const im = e.target; if (im.tagName !== 'IMG') return;
+  if (im.dataset.fallback && !im.src.endsWith(im.dataset.fallback)) im.src = im.dataset.fallback; else im.removeAttribute('src');
+}, true);
 route();

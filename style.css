@@ -307,3 +307,86 @@ h1{color:var(--text)} h1::before,h2::before{color:#6e5843}
 .banner .bubble::before{display:none}
 .mosaic .tile{background:var(--panel)}
 .home-menu a img.munk[src*="armchair"]{width:64px;height:64px;margin:-4px}
+
+/* artists: plain list + one chipmunk */
+.pagehead{display:flex;align-items:center;gap:14px;margin-bottom:10px}
+.pagehead img{width:110px;height:110px;object-fit:contain;filter:drop-shadow(0 4px 10px #0007);flex:none}
+.pagehead h1{margin:0}
+.alist{list-style:none;margin:0;padding:0;font-family:var(--mono)}
+.alist li{padding:12px 6px;border-bottom:1px solid var(--line);cursor:pointer;color:var(--text);font-size:15px}
+.alist li:hover{background:#241911}
+.alist li.aletter{cursor:default;color:var(--accent);font-size:12px;padding:16px 6px 4px;border-bottom:0;background:none}
+.hero img.munkhero{object-fit:contain;background:none;filter:drop-shadow(0 4px 10px #0007)}
+
+/* ===== chipmunk palette (pulled from Keith's art) =====
+   cream belly #f7ead3 · tan fur #e9c48f · orange fur #d9822b · stripe brown #5a3520
+   acorn gold #e3a947 · armchair green #6f7f3c · headphone teal #2f6f6a */
+:root{--bg:#f7ead3;--panel:#f0dcbc;--panel2:#e9cfa6;--text:#4a2b18;--muted:#8a6446;--accent:#d9822b;--leaf:#6f7f3c;--teal:#2f6f6a;--line:#e2c79d;--stripe:#5a3520}
+html,body{background:var(--bg);color:var(--text)}
+h1{color:var(--stripe)} h1::before,h2::before{color:#c79a62} h2{color:var(--muted)}
+.muted{color:var(--muted)}
+a{color:inherit}
+#nav{background:var(--stripe);border-color:#3e2414}
+#nav a{color:#e9c48f}
+#nav a.on{background:rgba(247,234,211,.12);color:#fff3df}
+@media (max-width:800px){#nav a.on{background:none;color:#ffd9a3}}
+#nav .brand{color:#fff3df} #nav .brand::before{color:var(--accent)}
+.nav-munk{opacity:.7;filter:drop-shadow(0 1px 2px #0005)}
+.field{background:#fff8ec;border:1px solid var(--line);color:var(--text)}
+.field::placeholder{color:#b08b66}
+.btn{background:var(--accent);color:#fff8ec}
+.btn.ghost{background:var(--panel2);color:var(--stripe)}
+.back{color:var(--muted)} .back:hover{color:var(--stripe)}
+.server{background:var(--panel)}
+.librow{border-color:var(--line)}
+.conn-report .ok{color:var(--leaf)}
+.err{color:#b33a2a}
+.linkish{color:var(--teal)}
+.home-menu a{color:var(--stripe);border-color:var(--line)}
+.home-menu a:hover{background:var(--panel)}
+.home-menu .hhint{color:var(--muted)}
+.banner{box-shadow:0 8px 22px rgba(90,53,32,.25)}
+.banner::after{background:linear-gradient(180deg,transparent 55%,rgba(90,53,32,.55))}
+.banner .bubble{background:rgba(255,248,236,.9);border-color:var(--line);color:var(--stripe)}
+.cursor{color:var(--accent)}
+.mosaic .tile{background:var(--panel)}
+.munk{filter:drop-shadow(0 2px 3px rgba(90,53,32,.3))}
+.pagehead img,.hero img.munkhero{filter:drop-shadow(0 4px 8px rgba(90,53,32,.3))}
+.alist li{border-color:var(--line);color:var(--stripe)} .alist li:hover{background:var(--panel)}
+.alist li.aletter{color:var(--accent)}
+.srow{border-color:var(--line)} .srow:nth-child(even){background:#f3e1c4} .srow:hover{background:var(--panel)}
+.sname{color:var(--stripe)} .smeta{color:var(--muted)} .snow{color:var(--teal)}
+.sart,.sart.ph{background:var(--panel2);color:#c79a62}
+.tracks li:hover,.rows li:hover{background:var(--panel)}
+.tracks li.playing{color:var(--teal);font-weight:600}
+.tracks .n,.tracks .d,.tracks .sub{color:var(--muted)}
+.card .art,.tracks img,.rows img,.hero img{background:var(--panel2)}
+.empty,.spinner{color:var(--muted)}
+/* player bar + queue in stripe brown so they stand apart */
+#player{background:var(--stripe);border-color:#3e2414;color:#fff3df}
+#player .muted,#player .np-seek{color:#e9c48f}
+.np-controls button:hover{background:rgba(255,243,223,.12)}
+.np-controls button.big{background:#fff3df;color:var(--stripe)}
+#queue{background:#fff8ec;border-color:var(--line)}
+#queueList li:hover{background:var(--panel)} #queueList li.cur{color:var(--teal)}
+/* now playing */
+.now-bg{filter:blur(70px) saturate(1.1) brightness(1.15);opacity:.35}
+.now-station{color:var(--muted)} .now-station::before{color:#c79a62}
+.now-art{box-shadow:0 18px 40px rgba(90,53,32,.35);background:var(--panel2)}
+.now-title{color:var(--stripe)} .now-artist{color:var(--text)}
+.now-controls button{color:var(--stripe)}
+.now-controls button.big{background:var(--accent);color:#fff8ec}
+.chip{background:var(--panel);color:var(--stripe)} .chip.on{background:var(--teal);color:#fff8ec}
+input[type=range]{accent-color:var(--accent)}
+#player input[type=range]{accent-color:#e3a947}
+
+/* home: neat rounded "chibi" text instead of the banner photo */
+:root{--round:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Varela Round","Nunito",system-ui,sans-serif}
+.hometitle{padding:18px 4px 10px;text-align:left}
+.ht-name{font-family:var(--round);font-weight:800;font-size:44px;letter-spacing:-.5px;color:var(--stripe);line-height:1}
+.ht-name::after{content:" ♪";color:var(--accent);font-size:30px}
+.ht-sub{font-family:var(--round);font-size:16px;color:var(--muted);margin-top:8px}
+.home-menu{font-family:var(--round)}
+.home-menu .hname{font-family:var(--round);font-weight:700;font-size:20px;letter-spacing:.1px}
+.home-menu .hhint{font-family:var(--round)}
+.home-menu .munk{width:48px;height:48px}
