@@ -73,7 +73,7 @@ async function waitForPin(pin, authUrl, w) {
     if (p && p.authToken) {
       S.token = p.authToken; store.set('token', S.token); store.del('pendingPin');
       try { w && w.close(); } catch {}
-      location.hash = S.selected.length ? '#/artists' : '#/settings';
+      location.hash = S.selected.length ? '#/stations' : '#/settings';
       return route();
     }
     await new Promise(r => setTimeout(r, 2000));
@@ -168,6 +168,63 @@ const getPlaylists = () => cached('playlists', async () => {
   return { items: out.filter(o => o.status === 'fulfilled').flatMap(o => o.value), errs: out.filter(o => o.status === 'rejected').map(o => o.reason.message) };
 });
 
+
+/* ---------- stations (= folders on the Plex server) ---------- */
+const folderPath = (libKey, parent) => `/library/sections/${libKey}/folder${parent ? '?' + qs({ parent }) : ''}`;
+async function listFolder(sid, path) {
+  const mc = await pms(sid, path);
+  const all = [...(mc.Directory || []), ...(mc.Metadata || [])];
+  return {
+    folders: all.filter(m => m.type !== 'track' && String(m.key || '').includes('/folder')).map(f => ({ sid, path: f.key, title: f.title })),
+    tracks: tag(sid, all.filter(m => m.type === 'track')),
+  };
+}
+const stationId = st => `${st.sid}|${st.path}`;
+const stationArt = st => { const a = store.get('stationArt', {})[stationId(st)]; return a ? img({ _s: st.sid }, a, 300) : ''; };
+function rememberStationArt(st, thumb) {
+  if (!st || !thumb) return; const all = store.get('stationArt', {});
+  if (all[stationId(st)] !== thumb) { all[stationId(st)] = thumb; store.set('stationArt', all); }
+}
+const getRootStations = () => cached('rootStations', () => eachLib(async l => {
+  const { folders } = await listFolder(l.serverId, folderPath(l.key));
+  return folders.map(f => ({ ...f, lib: l.title }));
+}));
+
+let screenStations = [];
+const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+function stationTiles(list) {
+  screenStations = list;
+  const cur = S.station && stationId(S.station);
+  return `<div class="grid stations">${list.map((st, i) => {
+    const art = stationArt(st);
+    return `<div class="station${stationId(st) === cur ? ' on' : ''}" data-station="${i}">
+      <div class="art" style="background:${art ? `#222 url('${esc(art)}') center/cover` : `linear-gradient(135deg,hsl(${hue(st.title)},55%,38%),hsl(${(hue(st.title) + 50) % 360},55%,22%))`}">
+        ${art ? '' : `<span class="letter">${esc((st.title || '?')[0].toUpperCase())}</span>`}
+        <span class="playbadge">${stationId(st) === cur ? '♪' : '▶'}</span></div>
+      <div class="row"><div class="t ellipsis" title="${esc(st.title)}">${esc(st.title)}</div>
+      <button class="open" data-open="${i}" title="Open folder" aria-label="Open ${esc(st.title)}">›</button></div></div>`;
+  }).join('') || '<div class="empty">No folders found.</div>'}</div>`;
+}
+
+let stationRun = 0;
+async function playStation(st) {
+  const run = ++stationRun;
+  S.station = st; store.set('station', st);
+  location.hash = '#/now';
+  player.setStatus(`Tuning in to ${st.title}…`);
+  const pending = [st.path]; let buffer = [], started = false, total = 0;
+  while (pending.length && run === stationRun && total < 5000) {
+    const batch = pending.splice(0, 8);
+    const res = await Promise.allSettled(batch.map(p => listFolder(st.sid, p)));
+    if (run !== stationRun) return;
+    for (const r of res) if (r.status === 'fulfilled') { pending.push(...r.value.folders.map(f => f.path)); buffer.push(...r.value.tracks); }
+    total += buffer.length;
+    if (!started && (buffer.length >= 40 || !pending.length) && buffer.length) { player.play(buffer, 0, true, st); started = true; buffer = []; }
+    else if (started && buffer.length) { player.addShuffled(buffer); buffer = []; }
+  }
+  if (!started) player.setStatus(`No songs found in ${st.title}.`);
+}
+
 /* ---------- rendering ---------- */
 const main = () => $('#main');
 const loading = (t = 'Loading…') => { main().innerHTML = `<div class="spinner">${esc(t)}</div>`; };
@@ -219,6 +276,53 @@ function listView({ title, data, kind, sorts }) {
 }
 
 const views = {
+  async stations() {
+    loading(); const data = await getRootStations();
+    const libs = [...new Set(data.items.map(s => s.lib))];
+    main().innerHTML = `<h1>Stations</h1><p class="muted" style="margin-top:-6px">Tap a folder to play it on shuffle. Tap › to see the folders inside.</p>
+      ${errBox(data.errs)}${stationTiles(data.items)}`;
+    if (libs.length > 1) { /* group labels */
+      document.querySelectorAll('.station').forEach((el, i) => { el.title = data.items[i].lib; });
+    }
+  },
+  async folder(sid, path) {
+    loading(); const { folders, tracks } = await listFolder(sid, path);
+    const here = { sid, path, title: S.cache['ftitle|' + path] || 'Folder' };
+    folders.forEach(f => { S.cache['ftitle|' + f.path] = f.title; });
+    main().innerHTML = `${back()}<div class="toolbar" style="justify-content:space-between"><h1 style="margin:0">${esc(here.title)}</h1>
+      <button class="btn" data-act="playHere">▶ Play this station</button></div>
+      ${folders.length ? stationTiles(folders) : ''}
+      ${tracks.length ? `<h2>Songs</h2>${trackRows(tracks, { withArt: true })}` : ''}
+      ${!folders.length && !tracks.length ? '<div class="empty">This folder is empty.</div>' : ''}`;
+    setList(tracks);
+    actions.playHere = () => playStation(here);
+  },
+  async now() {
+    const t = player.current();
+    if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br><a class="btn" href="#/stations">Pick a station</a></div>`; return; }
+    const art = img(t, t.parentThumb || t.thumb, 900);
+    const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
+    main().innerHTML = `<div class="now">
+      <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
+      <div class="now-station">${S.station ? '📻 ' + esc(S.station.title) : 'Now playing'}</div>
+      <img class="now-art" src="${esc(art)}" alt="">
+      <div class="now-title ellipsis">${esc(t.title)}</div>
+      <div class="now-artist ellipsis">${esc(t.originalTitle || t.grandparentTitle || '')}</div>
+      <div class="now-album ellipsis muted">${esc(t.parentTitle || '')}${t.parentYear ? ' · ' + t.parentYear : ''}</div>
+      <div class="np-seek now-seek"><span class="tc">0:00</span><input class="seek2" type="range" min="0" max="1000" value="0" aria-label="Seek"><span class="td">0:00</span></div>
+      <div class="now-controls">
+        <button data-act="toggleShuffle" class="sm ${player.shuffled() ? 'on' : ''}" aria-label="Shuffle">🔀</button>
+        <button data-act="prev" aria-label="Previous">⏮</button>
+        <button data-act="playPause" class="big pp2" aria-label="Play/Pause">${player.paused() ? '▶' : '⏸'}</button>
+        <button data-act="next" aria-label="Next">⏭</button>
+        <button data-act="toggleQueue" class="sm" aria-label="Up next">☰</button>
+      </div>
+      ${roots.length ? `<div class="switcher"><div class="muted" style="font-size:13px;margin-bottom:6px">Switch station</div>
+        <div class="chips">${roots.map((st, i) => `<button class="chip${S.station && stationId(st) === stationId(S.station) ? ' on' : ''}" data-chip="${i}">${esc(st.title)}</button>`).join('')}</div></div>` : ''}
+    </div>`;
+    const seek2 = $('.seek2'); seek2.oninput = () => { seek2.dataset.drag = 1; };
+    seek2.onchange = () => { player.seekFrac(seek2.value / 1000); delete seek2.dataset.drag; };
+  },
   async artists() {
     loading(); const data = await getArtists();
     listView({ title: 'Artists', data, kind: 'artist', sorts: [['title', 'A–Z']] });
@@ -340,12 +444,13 @@ async function route() {
   }
   $('#nav').hidden = false; $('#main').style.marginLeft = '';
   const [, name = '', ...args] = (location.hash || '').split('/');
-  if (!name) { location.hash = S.selected.length ? '#/artists' : '#/settings'; return; }
-  if (!views[name]) { location.hash = '#/artists'; return; }
+  if (!name) { location.hash = S.selected.length ? '#/stations' : '#/settings'; return; }
+  if (!views[name]) { location.hash = '#/stations'; return; }
   if (!S.selected.length && name !== 'settings') {
     location.hash = '#/settings'; return;
   }
-  const tabFor = { artist: 'artists', album: 'albums', playlist: 'playlists' };
+  const tabFor = { artist: 'search', album: 'search', playlist: 'search', folder: 'stations' };
+  document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
   try {
@@ -363,7 +468,7 @@ window.addEventListener('hashchange', () => { S.scroll[lastHash] = window.scroll
 /* ---------- player ---------- */
 const player = (() => {
   const audio = new Audio(); audio.preload = 'auto';
-  let queue = [], order = [], pos = -1, shuffle = false, triedTranscode = false;
+  let queue = [], order = [], pos = -1, shuffle = false, triedTranscode = false, status = '';
   const cur = () => (pos >= 0 ? queue[order[pos]] : null);
 
   function streamUrl(t, transcode) {
@@ -389,7 +494,9 @@ const player = (() => {
     triedTranscode = false;
     await connect(t._s);
     audio.src = streamUrl(t); audio.play().catch(() => {});
+    if (S.station) rememberStationArt(S.station, t.parentThumb || t.thumb);
     ui();
+    if (location.hash === '#/now') views.now();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title, artist: t.originalTitle || t.grandparentTitle, album: t.parentTitle,
@@ -402,6 +509,8 @@ const player = (() => {
     $('#npArtist').textContent = [t.originalTitle || t.grandparentTitle, t.parentTitle].filter(Boolean).join(' · ');
     $('#npArt').src = img(t, t.parentThumb || t.thumb, 120);
     $('#ppBtn').textContent = audio.paused ? '▶' : '⏸';
+    if ($('.pp2')) $('.pp2').textContent = audio.paused ? '▶' : '⏸';
+    document.querySelectorAll('[data-act=toggleShuffle]').forEach(b => b.classList.toggle('on', shuffle));
     $('#shufBtn').classList.toggle('on', shuffle);
     document.querySelectorAll('.tracks li').forEach(li => {
       const tr = screenList[+li.dataset.play]; li.classList.toggle('playing', !!tr && tr.ratingKey === t.ratingKey && tr._s === t._s);
@@ -422,8 +531,10 @@ const player = (() => {
   }
   const api = {
     current: cur,
-    play(tracks, start = 0, shuf = false) {
+    play(tracks, start = 0, shuf = false, station = null) {
       if (!tracks || !tracks.length) return;
+      if (!station) { S.station = null; stationRun++; }
+      status = '';
       queue = tracks.slice(); shuffle = shuf; buildOrder(shuf ? (Math.random() * tracks.length | 0) : start); load();
     },
     next() { if (pos < order.length - 1) { pos++; load(); } else { audio.pause(); ui(); } },
@@ -434,6 +545,18 @@ const player = (() => {
       const curIdx = order[pos]; shuffle = !shuffle; buildOrder(curIdx); ui();
     },
     jump(p) { pos = p; load(); },
+    addShuffled(tracks) {
+      for (const t of tracks) {
+        queue.push(t); const at = pos + 1 + (Math.random() * (order.length - pos) | 0);
+        order.splice(at, 0, queue.length - 1);
+      }
+      if (!$('#queue').hidden) drawQueue();
+    },
+    setStatus(s) { status = s; if (location.hash === '#/now' && !cur()) views.now(); },
+    status: () => status,
+    paused: () => audio.paused,
+    shuffled: () => shuffle,
+    seekFrac(f) { if (audio.duration) audio.currentTime = f * audio.duration; },
     remove(p) { order.splice(p, 1); drawQueue(); },
     clear() { order = pos >= 0 ? [order[pos]] : []; pos = order.length ? 0 : -1; drawQueue(); },
     stop() { audio.pause(); audio.removeAttribute('src'); queue = []; order = []; pos = -1; ui(); },
@@ -450,6 +573,8 @@ const player = (() => {
     if (!audio.duration) return;
     if (!seeking) $('#seek').value = Math.round(audio.currentTime / audio.duration * 1000);
     $('#tCur').textContent = fmt(audio.currentTime * 1000); $('#tDur').textContent = fmt(audio.duration * 1000);
+    const s2 = $('.seek2'); if (s2) { if (!s2.dataset.drag) s2.value = Math.round(audio.currentTime / audio.duration * 1000);
+      $('.now .tc').textContent = $('#tCur').textContent; $('.now .td').textContent = $('#tDur').textContent; }
   });
   let seeking = false;
   $('#seek').addEventListener('input', () => { seeking = true; });
@@ -474,17 +599,17 @@ const actions = {
   signIn: () => signIn().catch(e => renderLogin(`Couldn't reach plex.tv: ${e.message}`)),
   signOut,
   cancelSignIn: () => { store.del('pendingPin'); renderLogin(); },
-  back: () => history.length > 1 ? history.back() : (location.hash = '#/artists'),
+  back: () => history.length > 1 ? history.back() : (location.hash = '#/stations'),
   retry: route,
   prev: () => player.prev(), next: () => player.next(), playPause: () => player.toggle(),
   toggleShuffle: () => player.toggleShuffle(),
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
   saveLibs() {
-    S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
+    S.station = null; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
       serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
     store.set('libs', S.selected); S.cache = {};
-    location.hash = S.selected.length ? '#/artists' : '#/settings';
+    location.hash = S.selected.length ? '#/stations' : '#/settings';
   },
 };
 
@@ -492,6 +617,10 @@ document.addEventListener('click', e => {
   const qrm = e.target.closest('[data-qrm]'); if (qrm) { e.stopPropagation(); return player.remove(+qrm.dataset.qrm); }
   const qp = e.target.closest('[data-qpos]'); if (qp) return player.jump(+qp.dataset.qpos);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) { e.preventDefault(); return actions[a.dataset.act](); }
+  const op = e.target.closest('[data-open]'); if (op) { const st = screenStations[+op.dataset.open]; S.cache['ftitle|' + st.path] = st.title; location.hash = `#/folder/${encodeURIComponent(st.sid)}/${encodeURIComponent(st.path)}`; return; }
+  const stn = e.target.closest('[data-station]'); if (stn) return playStation(screenStations[+stn.dataset.station]);
+  const ch = e.target.closest('[data-chip]'); if (ch) return playStation(S.cache.rootStations.items[+ch.dataset.chip]);
+  const np = e.target.closest('#npArt, .np-info'); if (np) { location.hash = '#/now'; return; }
   const g = e.target.closest('[data-go]'); if (g) { location.hash = g.dataset.go; return; }
   const p = e.target.closest('[data-play]'); if (p) return player.play(screenList, +p.dataset.play);
 });
