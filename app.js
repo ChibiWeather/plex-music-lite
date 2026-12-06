@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.5.0';
+const APP = 'Plex Music Lite', VER = '0.6.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -182,8 +182,10 @@ function img(m, thumb, size = 300) {
 }
 
 /* ---------- data ---------- */
-async function eachLib(fn) {
-  const out = await Promise.allSettled(S.selected.map(l => fn(l)));
+const isBookLib = t => /audio\s*-?\s*books?|h[öo]rb[üu]ch/i.test(t || '');
+const musicLibs = () => S.selected.filter(l => !isBookLib(l.title));
+async function eachLib(fn, libs = musicLibs()) {
+  const out = await Promise.allSettled(libs.map(l => fn(l)));
   const errs = out.filter(o => o.status === 'rejected').map(o => o.reason.message);
   return { items: out.filter(o => o.status === 'fulfilled').flatMap(o => o.value), errs };
 }
@@ -260,6 +262,24 @@ async function playStation(st) {
   } catch (e) { if (run === stationRun) player.setStatus(`Couldn't load ${st.title}: ${e.message}`); }
 }
 
+/* ---------- audiobooks: any music-type library named like "Audiobooks" ---------- */
+async function findBookLibs() {
+  if (S.cache.bookLibs) return S.cache.bookLibs;
+  const ids = [...new Set(S.selected.map(l => l.serverId))];
+  const out = await Promise.allSettled(ids.map(async sid => ((await pms(sid, '/library/sections')).Directory || [])
+    .filter(d => d.type === 'artist' && isBookLib(d.title)).map(d => ({ serverId: sid, key: d.key, title: d.title }))));
+  return (S.cache.bookLibs = out.filter(o => o.status === 'fulfilled').flatMap(o => o.value));
+}
+
+async function shuffleEverything() {
+  S.station = { sid: '', rk: 'all', title: 'shuffle all' }; stationRun++;
+  location.hash = '#/now'; player.setStatus('Mixing everything…');
+  const per = Math.ceil(400 / Math.max(1, musicLibs().length));
+  const { items } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
+    { type: 10, sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': per })).Metadata));
+  if (items.length) player.play(items, 0, true, S.station); else player.setStatus('No songs found.');
+}
+
 /* ---------- home: random album artwork ---------- */
 async function randomAlbums(n = 24) {
   const per = Math.max(6, Math.ceil(n / Math.max(1, S.selected.length)));
@@ -322,21 +342,53 @@ function listView({ title, data, kind, sorts }) {
 const views = {
   async home() {
     const t = player.current();
+    const books = await findBookLibs().catch(() => []);
+    const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
     main().innerHTML = `<div class="home">
-      <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(12)}</div>
+      <div class="hello">${MASCOT}<div class="bubble">hi! what are we<br>listening to? <span class="cursor">▍</span></div></div>
       <div class="home-menu">
-        <div class="prompt">${ICONS.home} plex-music <span class="muted">~</span> <span class="cursor">▍</span></div>
-        <a href="#/stations">${ICONS.stations}<span>stations</span><span class="muted">your playlists, on shuffle</span></a>
-        <a href="#/search">${ICONS.search}<span>search</span><span class="muted">artists, albums, songs</span></a>
-        <a href="#/now">${ICONS.now}<span>playing</span><span class="muted">${t ? esc(t.title) + ' · ' + esc(t.originalTitle || t.grandparentTitle || '') : 'nothing yet'}</span></a>
-        <a href="#/settings">${ICONS.settings}<span>libraries</span><span class="muted">servers and music libraries</span></a>
-      </div></div>`;
+        ${row('', 'shuffle', 'shuffle all', 'everything, mixed', 'shuffleEverything')}
+        ${row('#/artists', 'artists', 'artists', '')}
+        ${row('#/stations', 'stations', 'playlists', '')}
+        ${row('#/songs', 'songs', 'songs', '')}
+        ${books.length ? row('#/books', 'books', 'audiobooks', '') : ''}
+        ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
+      </div>
+      <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(8)}</div></div>`;
     let albums = S.cache.homeAlbums;
-    if (!albums) { try { albums = S.cache.homeAlbums = await randomAlbums(24); } catch { albums = []; } }
+    if (!albums) { try { albums = S.cache.homeAlbums = await randomAlbums(18); } catch { albums = []; } }
     const m = $('#mosaic'); if (!m) return;
     screenAlbums = albums;
     m.innerHTML = albums.map((a, i) => `<button class="tile" data-album="${i}" title="${esc(a.title)} · ${esc(a.parentTitle)}">
-      <img src="${esc(img(a, a.thumb, 300))}" alt="" loading="lazy"></button>`).join('') || '<div class="empty">No album art found yet.</div>';
+      <img src="${esc(img(a, a.thumb, 300))}" alt="" loading="lazy"></button>`).join('');
+  },
+  async songs() {
+    main().innerHTML = `<h1>Songs</h1><div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
+      <div id="songList"></div><div id="more" class="spinner"></div>`;
+    let start = 0, q = S.cache.songQ || '', busy = false, done = false, all = [];
+    const per = 150;
+    const load = async () => {
+      if (busy || done) return; busy = true; $('#more').textContent = 'loading…';
+      const myQ = q;
+      const { items } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
+        { type: 10, sort: 'titleSort', title: myQ || null, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': per })).Metadata));
+      if (myQ !== q || !$('#songList')) { busy = false; return; }
+      items.sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
+      all = all.concat(items); start += per; done = items.length < per * Math.max(1, musicLibs().length) && items.length < per;
+      if (!items.length) done = true;
+      $('#songList').innerHTML = trackRows(all, { withArt: true }); setList(all);
+      $('#more').textContent = done ? (all.length ? '' : 'no songs found') : ''; busy = false;
+    };
+    const reset = () => { start = 0; done = false; all = []; $('#songList').innerHTML = ''; load(); };
+    let tm; $('#sfilter').oninput = () => { clearTimeout(tm); tm = setTimeout(() => { q = S.cache.songQ = $('#sfilter').value.trim(); reset(); }, 300); };
+    const io = new IntersectionObserver(e => { if (e[0].isIntersecting) load(); }, { rootMargin: '600px' });
+    io.observe($('#more')); load();
+  },
+  async books() {
+    loading(); const libs = await findBookLibs();
+    const { items, errs } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 9, sort: 'titleSort' })).Metadata), libs);
+    screenAlbums = items;
+    main().innerHTML = `<h1>Audiobooks</h1>${errBox(errs)}<div class="grid">${items.map(b => card(b, 'album')).join('') || '<div class="empty">No audiobooks found.</div>'}</div>`;
   },
   async stations() {
     loading(); const data = await getRootStations();
@@ -504,17 +556,37 @@ function setList(tracks) {
 
 
 /* ---------- chibi menu icons (original, drawn here) ---------- */
-const chibi = body => `<svg class="chibi" viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
-const face = (x1, x2, y, sm = 1) => `<circle cx="${x1}" cy="${y}" r="1.4" fill="currentColor" stroke="none"/><circle cx="${x2}" cy="${y}" r="1.4" fill="currentColor" stroke="none"/>
-  <path d="M${(x1 + x2) / 2 - 1.6 * sm} ${y + 3} q${1.6 * sm} ${1.4 * sm} ${3.2 * sm} 0" stroke-width="1.6"/>
-  <ellipse class="blush" cx="${x1 - 2.6}" cy="${y + 2.4}" rx="1.7" ry="1.1"/><ellipse class="blush" cx="${x2 + 2.6}" cy="${y + 2.4}" rx="1.7" ry="1.1"/>`;
-const ICONS = {
-  home: chibi(`<path d="M4 16L16 5l12 11"/><rect x="7" y="13.5" width="18" height="14" rx="4.5"/>${face(12.5, 19.5, 19.5)}`),
-  stations: chibi(`<path d="M11 11l9-6"/><circle cx="21" cy="4.5" r="1.6" fill="currentColor" stroke="none"/><rect x="4" y="11" width="24" height="16" rx="6"/>${face(12, 20, 18)}`),
-  search: chibi(`<circle cx="14" cy="14" r="9.5"/><path d="M21.2 21.2L28 28" stroke-width="3"/>${face(11, 17, 13)}`),
-  now: chibi(`<path d="M6 19a10 10 0 0 1 20 0"/><rect x="3.5" y="17" width="5.5" height="10" rx="2.75"/><rect x="23" y="17" width="5.5" height="10" rx="2.75"/>${face(13, 19, 20.5)}`),
-  settings: chibi(`<rect x="6" y="5" width="20" height="22" rx="6"/><circle cx="10.5" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="9.5" r="1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 17)}`),
+const chibi = (body, size = 28) => `<svg class="chibi" viewBox="0 0 32 32" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const face = (x1, x2, y) => `<circle cx="${x1}" cy="${y}" r="1.9" fill="#2a2420" stroke="none"/><circle cx="${x2}" cy="${y}" r="1.9" fill="#2a2420" stroke="none"/>
+  <circle cx="${x1 + .6}" cy="${y - .7}" r=".65" fill="#fff" stroke="none"/><circle cx="${x2 + .6}" cy="${y - .7}" r=".65" fill="#fff" stroke="none"/>
+  <path d="M${(x1 + x2) / 2 - 1.3} ${y + 2.6} q1.3 1.2 2.6 0" stroke="#2a2420" stroke-width="1.4"/>
+  <ellipse class="blush" cx="${x1 - 2.4}" cy="${y + 2.5}" rx="1.8" ry="1.1"/><ellipse class="blush" cx="${x2 + 2.4}" cy="${y + 2.5}" rx="1.8" ry="1.1"/>`;
+const F = c => `fill="${c}"`;
+const SHAPES = {
+  home: `<path d="M4 16L16 5l12 11" /><rect x="7" y="13.5" width="18" height="14" rx="5" ${F('var(--c-home)')}/>${face(12.5, 19.5, 19.5)}`,
+  stations: `<path d="M11 11l9-6"/><circle cx="21" cy="4.5" r="1.8" fill="currentColor" stroke="none"/><rect x="4" y="11" width="24" height="16" rx="7" ${F('var(--c-pl)')}/>${face(12, 20, 18)}`,
+  artists: `<path d="M5 29c1-6 5-8 11-8s10 2 11 8" ${F('var(--c-art)')}/><circle cx="16" cy="12" r="8.5" ${F('var(--c-art)')}/><path d="M8 10c2-5 14-5 16 0" stroke-width="2.4"/>${face(12.5, 19.5, 13)}`,
+  songs: `<path d="M17 21V5l9 3v4l-9-3"/><ellipse cx="11.5" cy="22" rx="7.5" ry="6.5" ${F('var(--c-song)')}/>${face(8.8, 14.2, 21.5)}`,
+  shuffle: `<rect x="5" y="5" width="22" height="22" rx="7" ${F('var(--c-shuf)')} transform="rotate(-8 16 16)"/><circle cx="10" cy="9.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="22" cy="23" r="1.1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 15)}`,
+  books: `<path d="M16 9c-3-2-8-2.5-12-1.5v18c4-1 9-.5 12 1.5 3-2 8-2.5 12-1.5v-18c-4-1-9-.5-12 1.5z" ${F('var(--c-book)')}/><path d="M16 9v18"/>${face(9.5, 22.5, 16)}`,
+  search: `<circle cx="14" cy="14" r="9.5" ${F('var(--c-search)')}/><path d="M21.2 21.2L28 28" stroke-width="3"/>${face(11, 17, 13)}`,
+  now: `<path d="M6 19a10 10 0 0 1 20 0"/><circle cx="16" cy="21" r="7" ${F('var(--c-now)')}/><rect x="3.5" y="17" width="5.5" height="10" rx="2.75" ${F('var(--c-now)')}/><rect x="23" y="17" width="5.5" height="10" rx="2.75" ${F('var(--c-now)')}/>${face(13, 19, 20.5)}`,
+  settings: `<rect x="6" y="5" width="20" height="22" rx="7" ${F('var(--c-set)')}/><circle cx="10.5" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="9.5" r="1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 17)}`,
 };
+const ICONS = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, chibi(v)]));
+const BIG = k => chibi(SHAPES[k], 40);
+
+// Home mascot: an original little mochi with headphones
+const MASCOT = `<svg class="mascot" viewBox="0 0 120 110" width="104" height="96" fill="none" stroke="#2a2420" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M22 62a38 38 0 0 1 76 0" stroke="#3a3330" stroke-width="5"/>
+  <path d="M20 70c0-24 18-40 40-40s40 16 40 40c0 18-16 30-40 30S20 88 20 70z" fill="#f6efe6"/>
+  <rect x="11" y="56" width="16" height="26" rx="8" fill="#d4a24c"/><rect x="93" y="56" width="16" height="26" rx="8" fill="#d4a24c"/>
+  <ellipse cx="46" cy="68" rx="5" ry="6" fill="#2a2420" stroke="none"/><ellipse cx="74" cy="68" rx="5" ry="6" fill="#2a2420" stroke="none"/>
+  <circle cx="48" cy="65.5" r="1.9" fill="#fff" stroke="none"/><circle cx="76" cy="65.5" r="1.9" fill="#fff" stroke="none"/>
+  <ellipse cx="36" cy="79" rx="6" ry="3.5" fill="#f0a3ae" stroke="none" opacity=".7"/><ellipse cx="84" cy="79" rx="6" ry="3.5" fill="#f0a3ae" stroke="none" opacity=".7"/>
+  <path d="M55 78q5 5 10 0" stroke-width="2.6"/>
+  <g class="m-note"><path d="M102 22v-14l10 3" stroke="#d4a24c" stroke-width="3"/><circle cx="98" cy="23" r="4.5" fill="#d4a24c" stroke="none"/></g>
+</svg>`;
 document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ICONS[a.dataset.tab]) ic.innerHTML = ICONS[a.dataset.tab]; });
 
 /* ---------- router ---------- */
@@ -534,7 +606,7 @@ async function route() {
   if (!S.selected.length && name !== 'settings') {
     location.hash = '#/settings'; return;
   }
-  const tabFor = { artist: 'search', album: 'search', playlist: 'stations' };
+  const tabFor = { artist: 'home', artists: 'home', album: 'home', playlist: 'home', stations: 'home', songs: 'home', books: 'home', albums: 'home' };
   document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
@@ -684,6 +756,7 @@ const actions = {
   signIn: () => signIn().catch(e => renderLogin(`Couldn't reach plex.tv: ${e.message}`)),
   signOut,
   forceUpdate,
+  shuffleEverything,
   cancelSignIn: () => { store.del('pendingPin'); renderLogin(); },
   back: () => history.length > 1 ? history.back() : (location.hash = '#/home'),
   retry: route,
@@ -692,7 +765,7 @@ const actions = {
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
   saveLibs() {
-    S.station = null; store.del('stations2'); delete S.cache.homeAlbums; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
+    S.station = null; store.del('stations2'); delete S.cache.homeAlbums; delete S.cache.bookLibs; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
       serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
     store.set('libs', S.selected); S.cache = {};
     location.hash = S.selected.length ? '#/home' : '#/settings';
