@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.4.0';
+const APP = 'Plex Music Lite', VER = '0.5.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -73,7 +73,7 @@ async function waitForPin(pin, authUrl, w) {
     if (p && p.authToken) {
       S.token = p.authToken; store.set('token', S.token); store.del('pendingPin');
       try { w && w.close(); } catch {}
-      location.hash = S.selected.length ? '#/stations' : '#/settings';
+      location.hash = S.selected.length ? '#/home' : '#/settings';
       return route();
     }
     await new Promise(r => setTimeout(r, 2000));
@@ -202,94 +202,49 @@ const getPlaylists = () => cached('playlists', async () => {
 });
 
 
-/* ---------- stations (= folders on the Plex server) ---------- */
-const folderPath = (libKey, parent) => `/library/sections/${libKey}/folder${parent ? '?' + qs({ parent }) : ''}`;
-async function listFolder(sid, path) {
-  const mc = await pms(sid, path);
-  const all = [...(mc.Directory || []), ...(mc.Metadata || [])];
-  return {
-    folders: all.filter(m => m.type !== 'track' && String(m.key || '').includes('/folder')).map(f => ({ sid, path: f.key, title: f.title })),
-    tracks: tag(sid, all.filter(m => m.type === 'track')),
-  };
-}
-const stationId = st => `${st.sid}|${st.path}`;
-const stationArt = st => { const a = store.get('stationArt', {})[stationId(st)]; return a ? img({ _s: st.sid }, a, 300) : ''; };
-function rememberStationArt(st, thumb) {
-  if (!st || !thumb) return; const all = store.get('stationArt', {});
-  if (all[stationId(st)] !== thumb) { all[stationId(st)] = thumb; store.set('stationArt', all); }
-}
+/* ---------- stations (= your Plex music playlists) ---------- */
+const stationId = st => `${st.sid}|${st.rk}`;
+const stationArt = st => st.thumb ? img({ _s: st.sid }, st.thumb, 200) : '';
+function rememberStationArt() {}
+
 async function fetchRootStations() {
-  return eachLib(async l => {
-    const { folders } = await listFolder(l.serverId, folderPath(l.key));
-    return folders.map(f => ({ ...f, lib: l.title, thumb: f.thumb }));
-  });
+  const ids = [...new Set(S.selected.map(l => l.serverId))];
+  const out = await Promise.allSettled(ids.map(async sid =>
+    ((await pms(sid, '/playlists', { playlistType: 'audio' })).Metadata || []).map(p => ({
+      sid, rk: p.ratingKey, title: p.title, thumb: p.composite || p.thumb, count: p.leafCount || 0, smart: !!p.smart }))));
+  const items = out.filter(o => o.status === 'fulfilled').flatMap(o => o.value)
+    .sort((x, y) => x.title.localeCompare(y.title, undefined, { sensitivity: 'base' }));
+  return { items, errs: out.filter(o => o.status === 'rejected').map(o => o.reason.message) };
 }
 // Shows the remembered list instantly, then refreshes it quietly in the background
 async function getRootStations() {
   if (S.cache.rootStations) return S.cache.rootStations;
-  const saved = store.get('rootStations');
+  const saved = store.get('stations2');
   if (saved && saved.items && saved.items.length) {
     S.cache.rootStations = saved;
     fetchRootStations().then(fresh => {
       if (!fresh.items.length) return;
-      const changed = JSON.stringify(fresh.items.map(stationId)) !== JSON.stringify(saved.items.map(stationId));
-      S.cache.rootStations = fresh; store.set('rootStations', { items: fresh.items, errs: [] });
+      const changed = JSON.stringify(fresh.items) !== JSON.stringify(saved.items);
+      S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] });
       if (changed && location.hash === '#/stations') views.stations();
     }).catch(() => {});
     return saved;
   }
   const fresh = await fetchRootStations();
-  S.cache.rootStations = fresh; store.set('rootStations', { items: fresh.items, errs: [] });
+  S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] });
   return fresh;
 }
 
-/* Find real album art for a station by peeking into the folder (a few requests at most) */
-const artQueue = []; let artBusy = 0;
-function wantArt(st, el) { artQueue.push({ st, el }); pumpArt(); }
-function pumpArt() {
-  while (artBusy < 3 && artQueue.length) {
-    const { st, el } = artQueue.shift(); artBusy++;
-    findArt(st).then(thumb => { if (thumb) { rememberStationArt(st, thumb); showArt(el, st); } })
-      .catch(() => {}).finally(() => { artBusy--; pumpArt(); });
-  }
-}
-async function findArt(st) {
-  let paths = [st.path];
-  for (let depth = 0; depth < 3 && paths.length; depth++) {
-    const { folders, tracks } = await listFolder(st.sid, paths[0]);
-    const t = tracks.find(x => x.parentThumb || x.thumb); if (t) return t.parentThumb || t.thumb;
-    const f = folders.find(x => x.thumb); if (f) return f.thumb;
-    paths = folders.map(x => x.path);
-  }
-  return null;
-}
-function showArt(el, st) {
-  const a = stationArt(st); if (!a || !el) return;
-  const ph = el.querySelector('.ph'); if (!ph) return;
-  const im = new Image(); im.className = 'sart'; im.alt = ''; im.onload = () => ph.replaceWith(im); im.src = a;
-}
-const artObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
-  for (const e of entries) if (e.isIntersecting) { artObserver.unobserve(e.target); const st = screenStations[+e.target.dataset.station]; if (st) wantArt(st, e.target); }
-}, { rootMargin: '200px' }) : null;
-
-let screenStations = [];
+let screenStations = [], screenAlbums = [];
 function stationTiles(list) {
   screenStations = list;
   const cur = S.station && stationId(S.station);
-  const html = `<ul class="slist">${list.map((st, i) => {
-    const art = stationArt(st);
-    const on = stationId(st) === cur;
+  return `<ul class="slist">${list.map((st, i) => {
+    const art = stationArt(st); const on = stationId(st) === cur;
     return `<li class="srow${on ? ' on' : ''}" data-station="${i}">
-      <span class="snum">${String(i + 1).padStart(2, '0')}</span>
       ${art ? `<img class="sart" src="${esc(art)}" alt="" loading="lazy">` : `<div class="sart ph">♪</div>`}
-      <div class="sname">${esc(st.title)}${on ? '<div class="snow">▶ playing</div>' : ''}</div>
-      <button class="open" data-open="${i}" aria-label="Open ${esc(st.title)}">›</button></li>`;
-  }).join('') || '<div class="empty">No folders found.</div>'}</ul>`;
-  setTimeout(() => document.querySelectorAll('.srow').forEach(el => {
-    const st = screenStations[+el.dataset.station];
-    if (st && !stationArt(st) && el.querySelector('.ph')) artObserver ? artObserver.observe(el) : wantArt(st, el);
-  }));
-  return html;
+      <div class="sname">${esc(st.title)}<div class="smeta">${on ? '<span class="snow">▶ playing</span>' : st.count + ' songs'}</div></div></li>`;
+  }).join('') || '<div class="empty">No music playlists on your selected servers yet. Make one in Plex and it shows up here.</div>'}</ul>`;
 }
 
 let stationRun = 0;
@@ -298,17 +253,20 @@ async function playStation(st) {
   S.station = st; store.set('station', st);
   location.hash = '#/now';
   player.setStatus(`Tuning in to ${st.title}…`);
-  const pending = [st.path]; let buffer = [], started = false, total = 0;
-  while (pending.length && run === stationRun && total < 5000) {
-    const batch = pending.splice(0, 8);
-    const res = await Promise.allSettled(batch.map(p => listFolder(st.sid, p)));
+  try {
+    const tracks = tag(st.sid, (await pms(st.sid, `/playlists/${st.rk}/items`)).Metadata);
     if (run !== stationRun) return;
-    for (const r of res) if (r.status === 'fulfilled') { pending.push(...r.value.folders.map(f => f.path)); buffer.push(...r.value.tracks); }
-    total += buffer.length;
-    if (!started && (buffer.length >= 40 || !pending.length) && buffer.length) { player.play(buffer, 0, true, st); started = true; buffer = []; }
-    else if (started && buffer.length) { player.addShuffled(buffer); buffer = []; }
-  }
-  if (!started) player.setStatus(`No songs found in ${st.title}.`);
+    if (tracks.length) player.play(tracks, 0, true, st); else player.setStatus(`${st.title} is empty.`);
+  } catch (e) { if (run === stationRun) player.setStatus(`Couldn't load ${st.title}: ${e.message}`); }
+}
+
+/* ---------- home: random album artwork ---------- */
+async function randomAlbums(n = 24) {
+  const per = Math.max(6, Math.ceil(n / Math.max(1, S.selected.length)));
+  const { items } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
+    { type: 9, sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': per })).Metadata));
+  for (let i = items.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [items[i], items[j]] = [items[j], items[i]]; }
+  return items.filter(a => a.thumb).slice(0, n);
 }
 
 /* ---------- rendering ---------- */
@@ -362,26 +320,27 @@ function listView({ title, data, kind, sorts }) {
 }
 
 const views = {
+  async home() {
+    const t = player.current();
+    main().innerHTML = `<div class="home">
+      <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(12)}</div>
+      <div class="home-menu">
+        <div class="prompt">${ICONS.home} plex-music <span class="muted">~</span> <span class="cursor">▍</span></div>
+        <a href="#/stations">${ICONS.stations}<span>stations</span><span class="muted">your playlists, on shuffle</span></a>
+        <a href="#/search">${ICONS.search}<span>search</span><span class="muted">artists, albums, songs</span></a>
+        <a href="#/now">${ICONS.now}<span>playing</span><span class="muted">${t ? esc(t.title) + ' · ' + esc(t.originalTitle || t.grandparentTitle || '') : 'nothing yet'}</span></a>
+        <a href="#/settings">${ICONS.settings}<span>libraries</span><span class="muted">servers and music libraries</span></a>
+      </div></div>`;
+    let albums = S.cache.homeAlbums;
+    if (!albums) { try { albums = S.cache.homeAlbums = await randomAlbums(24); } catch { albums = []; } }
+    const m = $('#mosaic'); if (!m) return;
+    screenAlbums = albums;
+    m.innerHTML = albums.map((a, i) => `<button class="tile" data-album="${i}" title="${esc(a.title)} · ${esc(a.parentTitle)}">
+      <img src="${esc(img(a, a.thumb, 300))}" alt="" loading="lazy"></button>`).join('') || '<div class="empty">No album art found yet.</div>';
+  },
   async stations() {
     loading(); const data = await getRootStations();
-    const libs = [...new Set(data.items.map(s => s.lib))];
-    main().innerHTML = `<h1>Stations</h1>
-      ${errBox(data.errs)}${stationTiles(data.items)}`;
-    if (libs.length > 1) { /* group labels */
-      document.querySelectorAll('.station').forEach((el, i) => { el.title = data.items[i].lib; });
-    }
-  },
-  async folder(sid, path) {
-    loading(); const { folders, tracks } = await listFolder(sid, path);
-    const here = { sid, path, title: S.cache['ftitle|' + path] || 'Folder' };
-    folders.forEach(f => { S.cache['ftitle|' + f.path] = f.title; });
-    main().innerHTML = `${back()}<div class="toolbar" style="justify-content:space-between"><h1 style="margin:0">${esc(here.title)}</h1>
-      <button class="btn" data-act="playHere">▶ Play this station</button></div>
-      ${folders.length ? stationTiles(folders) : ''}
-      ${tracks.length ? `<h2>Songs</h2>${trackRows(tracks, { withArt: true })}` : ''}
-      ${!folders.length && !tracks.length ? '<div class="empty">This folder is empty.</div>' : ''}`;
-    setList(tracks);
-    actions.playHere = () => playStation(here);
+    main().innerHTML = `<h1>Stations</h1>${errBox(data.errs)}${stationTiles(data.items)}`;
   },
   async now() {
     const t = player.current();
@@ -543,6 +502,21 @@ function setList(tracks) {
   actions.shuffleAll = () => player.play(screenList, 0, true);
 }
 
+
+/* ---------- chibi menu icons (original, drawn here) ---------- */
+const chibi = body => `<svg class="chibi" viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const face = (x1, x2, y, sm = 1) => `<circle cx="${x1}" cy="${y}" r="1.4" fill="currentColor" stroke="none"/><circle cx="${x2}" cy="${y}" r="1.4" fill="currentColor" stroke="none"/>
+  <path d="M${(x1 + x2) / 2 - 1.6 * sm} ${y + 3} q${1.6 * sm} ${1.4 * sm} ${3.2 * sm} 0" stroke-width="1.6"/>
+  <ellipse class="blush" cx="${x1 - 2.6}" cy="${y + 2.4}" rx="1.7" ry="1.1"/><ellipse class="blush" cx="${x2 + 2.6}" cy="${y + 2.4}" rx="1.7" ry="1.1"/>`;
+const ICONS = {
+  home: chibi(`<path d="M4 16L16 5l12 11"/><rect x="7" y="13.5" width="18" height="14" rx="4.5"/>${face(12.5, 19.5, 19.5)}`),
+  stations: chibi(`<path d="M11 11l9-6"/><circle cx="21" cy="4.5" r="1.6" fill="currentColor" stroke="none"/><rect x="4" y="11" width="24" height="16" rx="6"/>${face(12, 20, 18)}`),
+  search: chibi(`<circle cx="14" cy="14" r="9.5"/><path d="M21.2 21.2L28 28" stroke-width="3"/>${face(11, 17, 13)}`),
+  now: chibi(`<path d="M6 19a10 10 0 0 1 20 0"/><rect x="3.5" y="17" width="5.5" height="10" rx="2.75"/><rect x="23" y="17" width="5.5" height="10" rx="2.75"/>${face(13, 19, 20.5)}`),
+  settings: chibi(`<rect x="6" y="5" width="20" height="22" rx="6"/><circle cx="10.5" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="9.5" r="1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 17)}`),
+};
+document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ICONS[a.dataset.tab]) ic.innerHTML = ICONS[a.dataset.tab]; });
+
 /* ---------- router ---------- */
 async function route() {
   if (!S.token) {
@@ -555,12 +529,12 @@ async function route() {
   }
   $('#nav').hidden = false; $('#main').style.marginLeft = '';
   const [, name = '', ...args] = (location.hash || '').split('/');
-  if (!name) { location.hash = S.selected.length ? '#/stations' : '#/settings'; return; }
-  if (!views[name]) { location.hash = '#/stations'; return; }
+  if (!name) { location.hash = S.selected.length ? '#/home' : '#/settings'; return; }
+  if (!views[name]) { location.hash = '#/home'; return; }
   if (!S.selected.length && name !== 'settings') {
     location.hash = '#/settings'; return;
   }
-  const tabFor = { artist: 'search', album: 'search', playlist: 'search', folder: 'stations' };
+  const tabFor = { artist: 'search', album: 'search', playlist: 'stations' };
   document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
@@ -711,17 +685,17 @@ const actions = {
   signOut,
   forceUpdate,
   cancelSignIn: () => { store.del('pendingPin'); renderLogin(); },
-  back: () => history.length > 1 ? history.back() : (location.hash = '#/stations'),
+  back: () => history.length > 1 ? history.back() : (location.hash = '#/home'),
   retry: route,
   prev: () => player.prev(), next: () => player.next(), playPause: () => player.toggle(),
   toggleShuffle: () => player.toggleShuffle(),
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
   saveLibs() {
-    S.station = null; store.del('rootStations'); S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
+    S.station = null; store.del('stations2'); delete S.cache.homeAlbums; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
       serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
     store.set('libs', S.selected); S.cache = {};
-    location.hash = S.selected.length ? '#/stations' : '#/settings';
+    location.hash = S.selected.length ? '#/home' : '#/settings';
   },
 };
 
@@ -735,7 +709,9 @@ document.addEventListener('click', e => {
   const qrm = e.target.closest('[data-qrm]'); if (qrm) { e.stopPropagation(); return player.remove(+qrm.dataset.qrm); }
   const qp = e.target.closest('[data-qpos]'); if (qp) return player.jump(+qp.dataset.qpos);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) { e.preventDefault(); return actions[a.dataset.act](); }
-  const op = e.target.closest('[data-open]'); if (op) { const st = screenStations[+op.dataset.open]; S.cache['ftitle|' + st.path] = st.title; location.hash = `#/folder/${encodeURIComponent(st.sid)}/${encodeURIComponent(st.path)}`; return; }
+  const op = e.target.closest('[data-open]'); if (op) { const st = screenStations[+op.dataset.open]; location.hash = `#/playlist/${encodeURIComponent(st.sid)}/${encodeURIComponent(st.rk)}`; return; }
+  const al = e.target.closest('[data-album]'); if (al) { const a = screenAlbums[+al.dataset.album];
+    return pms(a._s, `/library/metadata/${a.ratingKey}/children`).then(mc => { player.play(tag(a._s, mc.Metadata), 0); location.hash = '#/now'; }); }
   const stn = e.target.closest('[data-station]'); if (stn) return playStation(screenStations[+stn.dataset.station]);
   const ch = e.target.closest('[data-chip]'); if (ch) return playStation(S.cache.rootStations.items[+ch.dataset.chip]);
   const np = e.target.closest('#npArt, .np-info'); if (np) { location.hash = '#/now'; return; }

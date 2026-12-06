@@ -2,7 +2,8 @@
 
 A simple music player for Plex, made for iPhone and iPad (works in any browser too).
 
-- **Stations:** every folder in your Plex music library is a station. Tap one and it shuffles everything inside it (subfolders included). Tap › to open a folder and pick a smaller station inside it.
+- **Home:** random album artwork (tap one to play it) and four options: stations, search, playing, libraries.
+- **Stations:** your Plex music playlists. Tap one and it plays on shuffle.
 - **Search:** type an artist, album or song. Tap a song to play it.
 - **Playing:** big album artwork, the song, artist and album, simple controls, and a row of stations to switch with one tap.
 - **Libraries:** sign in with Plex and tick which servers' music libraries to use. Nothing else shows up.
