@@ -259,3 +259,7 @@ h2::before{content:"# ";color:#555}
 .mosaic .tile:nth-child(n+13){display:none}
 @media (min-width:801px){.mosaic .tile:nth-child(n+13){display:block}.mosaic .tile:nth-child(n+19){display:none}}
 .chibi,#nav .chibi,.home-menu a .chibi{color:#e9e1d6}
+:root{--c-talk:#d6ecd2}
+.librow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #26262a}
+.librow:last-child{border-bottom:0}
+.librow .rolesel{flex:none;font-size:14px;padding:8px 10px;font-family:var(--mono)}

@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.6.0';
+const APP = 'Plex Music Lite', VER = '0.7.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -182,8 +182,13 @@ function img(m, thumb, size = 300) {
 }
 
 /* ---------- data ---------- */
+// Every audio library is either mixed into "music" or gets its own section on Home ("shelf")
 const isBookLib = t => /audio\s*-?\s*books?|h[öo]rb[üu]ch/i.test(t || '');
-const musicLibs = () => S.selected.filter(l => !isBookLib(l.title));
+const SHELF_WORDS = /audio\s*-?\s*books?|h[öo]rb[üu]ch|podcast|language|lesson|learn|course|spoken|lecture|sleep|meditat|kids|stor(y|ies)/i;
+const defaultRole = t => SHELF_WORDS.test(t || '') ? 'shelf' : 'music';
+const roleOf = l => l.role || defaultRole(l.title);
+const musicLibs = () => S.selected.filter(l => roleOf(l) === 'music');
+const shelfLibs = () => S.selected.filter(l => roleOf(l) === 'shelf');
 async function eachLib(fn, libs = musicLibs()) {
   const out = await Promise.allSettled(libs.map(l => fn(l)));
   const errs = out.filter(o => o.status === 'rejected').map(o => o.reason.message);
@@ -263,12 +268,14 @@ async function playStation(st) {
 }
 
 /* ---------- audiobooks: any music-type library named like "Audiobooks" ---------- */
-async function findBookLibs() {
-  if (S.cache.bookLibs) return S.cache.bookLibs;
+async function migrateLibs() {
+  if (store.get('libsV2')) return;
   const ids = [...new Set(S.selected.map(l => l.serverId))];
   const out = await Promise.allSettled(ids.map(async sid => ((await pms(sid, '/library/sections')).Directory || [])
-    .filter(d => d.type === 'artist' && isBookLib(d.title)).map(d => ({ serverId: sid, key: d.key, title: d.title }))));
-  return (S.cache.bookLibs = out.filter(o => o.status === 'fulfilled').flatMap(o => o.value));
+    .filter(d => d.type === 'artist' && defaultRole(d.title) === 'shelf' && !S.selected.some(x => x.serverId === sid && x.key === d.key))
+    .map(d => ({ serverId: sid, key: d.key, title: d.title, serverName: '', role: 'shelf' }))));
+  S.selected = S.selected.map(l => ({ ...l, role: roleOf(l) })).concat(out.filter(o => o.status === 'fulfilled').flatMap(o => o.value));
+  store.set('libs', S.selected); store.set('libsV2', 1);
 }
 
 async function shuffleEverything() {
@@ -342,7 +349,8 @@ function listView({ title, data, kind, sorts }) {
 const views = {
   async home() {
     const t = player.current();
-    const books = await findBookLibs().catch(() => []);
+    await migrateLibs().catch(() => {});
+    const shelves = shelfLibs();
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
     main().innerHTML = `<div class="home">
       <div class="hello">${MASCOT}<div class="bubble">hi! what are we<br>listening to? <span class="cursor">▍</span></div></div>
@@ -351,7 +359,7 @@ const views = {
         ${row('#/artists', 'artists', 'artists', '')}
         ${row('#/stations', 'stations', 'playlists', '')}
         ${row('#/songs', 'songs', 'songs', '')}
-        ${books.length ? row('#/books', 'books', 'audiobooks', '') : ''}
+        ${shelves.map((l, i) => row(`#/shelf/${i}`, isBookLib(l.title) ? 'books' : 'talk', esc(l.title.toLowerCase()), '')).join('')}
         ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
       </div>
       <div class="mosaic" id="mosaic">${'<div class="tile"></div>'.repeat(8)}</div></div>`;
@@ -384,11 +392,15 @@ const views = {
     const io = new IntersectionObserver(e => { if (e[0].isIntersecting) load(); }, { rootMargin: '600px' });
     io.observe($('#more')); load();
   },
-  async books() {
-    loading(); const libs = await findBookLibs();
-    const { items, errs } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 9, sort: 'titleSort' })).Metadata), libs);
-    screenAlbums = items;
-    main().innerHTML = `<h1>Audiobooks</h1>${errBox(errs)}<div class="grid">${items.map(b => card(b, 'album')).join('') || '<div class="empty">No audiobooks found.</div>'}</div>`;
+  async shelf(i) {
+    loading(); const lib = shelfLibs()[+i]; if (!lib) { location.hash = '#/home'; return; }
+    const { items, errs } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 9, sort: 'titleSort' })).Metadata), [lib]);
+    main().innerHTML = `${back()}<h1>${esc(lib.title)}</h1>${errBox(errs)}<div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…"></div>
+      <div class="grid" id="shgrid"></div>`;
+    const draw = () => { const q = $('#shf').value.trim().toLowerCase();
+      const list = items.filter(b => !q || (b.title + ' ' + (b.parentTitle || '')).toLowerCase().includes(q));
+      $('#shgrid').innerHTML = list.map(b => card(b, 'album')).join('') || '<div class="empty">Nothing here.</div>'; };
+    $('#shf').oninput = draw; draw();
   },
   async stations() {
     loading(); const data = await getRootStations();
@@ -483,7 +495,7 @@ const views = {
     loading('Finding your Plex servers…');
     let servers; try { servers = await loadServers(true); } catch (e) { if (e.status === 401) return signOut(); throw e; }
     main().innerHTML = `<h1>Servers &amp; libraries</h1>
-      <p class="muted">Tick the music libraries you want. Everything else in the app only shows these.</p>
+      <p class="muted">Music libraries are mixed together. Anything else, like audiobooks or language, gets its own spot on home.</p>
       <div id="srvList">${servers.map(s => `<div class="server" data-sid="${esc(s.clientIdentifier)}">
         <h3>${esc(s.name)} ${s.owned ? '' : '<span class="muted" style="font-weight:400">(shared with you)</span>'}</h3>
         <div class="libs muted">Connecting…</div></div>`).join('') || '<div class="empty">No Plex servers found on this account.</div>'}</div>
@@ -504,8 +516,13 @@ function connectBox(s) {
       const libs = (mc.Directory || []).filter(d => d.type === 'artist');
       box.classList.remove('muted');
       box.innerHTML = libs.length ? libs.map(l => {
-        const on = S.selected.some(x => x.serverId === s.clientIdentifier && x.key === l.key);
-        return `<label><input type="checkbox" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}" ${on ? 'checked' : ''}> ${esc(l.title)}</label>`;
+        const had = S.selected.find(x => x.serverId === s.clientIdentifier && x.key === l.key);
+        const role = had ? roleOf(had) : (S.selected.length ? 'hide' : defaultRole(l.title));
+        return `<div class="librow"><span class="ellipsis">${esc(l.title)}</span>
+          <select class="field rolesel" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}">
+            <option value="music" ${role === 'music' ? 'selected' : ''}>mix into music</option>
+            <option value="shelf" ${role === 'shelf' ? 'selected' : ''}>own section on home</option>
+            <option value="hide" ${role === 'hide' ? 'selected' : ''}>hide</option></select></div>`;
       }).join('') : '<span class="muted">No music libraries on this server.</span>';
     }).catch(e => {
       box.classList.remove('muted');
@@ -569,6 +586,7 @@ const SHAPES = {
   songs: `<path d="M17 21V5l9 3v4l-9-3"/><ellipse cx="11.5" cy="22" rx="7.5" ry="6.5" ${F('var(--c-song)')}/>${face(8.8, 14.2, 21.5)}`,
   shuffle: `<rect x="5" y="5" width="22" height="22" rx="7" ${F('var(--c-shuf)')} transform="rotate(-8 16 16)"/><circle cx="10" cy="9.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="22" cy="23" r="1.1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 15)}`,
   books: `<path d="M16 9c-3-2-8-2.5-12-1.5v18c4-1 9-.5 12 1.5 3-2 8-2.5 12-1.5v-18c-4-1-9-.5-12 1.5z" ${F('var(--c-book)')}/><path d="M16 9v18"/>${face(9.5, 22.5, 16)}`,
+  talk: `<path d="M6 6h20a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H14l-6 5v-5H6a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3z" ${F('var(--c-talk)')}/>${face(12.5, 19.5, 13.5)}`,
   search: `<circle cx="14" cy="14" r="9.5" ${F('var(--c-search)')}/><path d="M21.2 21.2L28 28" stroke-width="3"/>${face(11, 17, 13)}`,
   now: `<path d="M6 19a10 10 0 0 1 20 0"/><circle cx="16" cy="21" r="7" ${F('var(--c-now)')}/><rect x="3.5" y="17" width="5.5" height="10" rx="2.75" ${F('var(--c-now)')}/><rect x="23" y="17" width="5.5" height="10" rx="2.75" ${F('var(--c-now)')}/>${face(13, 19, 20.5)}`,
   settings: `<rect x="6" y="5" width="20" height="22" rx="7" ${F('var(--c-set)')}/><circle cx="10.5" cy="9.5" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="9.5" r="1" fill="currentColor" stroke="none"/>${face(12.5, 19.5, 17)}`,
@@ -606,7 +624,7 @@ async function route() {
   if (!S.selected.length && name !== 'settings') {
     location.hash = '#/settings'; return;
   }
-  const tabFor = { artist: 'home', artists: 'home', album: 'home', playlist: 'home', stations: 'home', songs: 'home', books: 'home', albums: 'home' };
+  const tabFor = { artist: 'home', artists: 'home', album: 'home', playlist: 'home', stations: 'home', songs: 'home', shelf: 'home', albums: 'home' };
   document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
@@ -765,7 +783,7 @@ const actions = {
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
   saveLibs() {
-    S.station = null; store.del('stations2'); delete S.cache.homeAlbums; delete S.cache.bookLibs; S.selected = [...document.querySelectorAll('#srvList input[type=checkbox]:checked')].map(cb => ({
+    S.station = null; store.del('stations2'); delete S.cache.homeAlbums;  store.set('libsV2', 1); S.selected = [...document.querySelectorAll('#srvList select.rolesel')].filter(cb => cb.value !== 'hide').map(cb => ({ role: cb.value,
       serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
     store.set('libs', S.selected); S.cache = {};
     location.hash = S.selected.length ? '#/home' : '#/settings';

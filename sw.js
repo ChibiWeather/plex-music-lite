@@ -1,6 +1,6 @@
 // Keeps the app's own files for offline use, but always asks the network first (bypassing the
 // browser cache) so a new version shows up on the next open. Music and Plex data are never cached.
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const CACHE = 'pml-' + VERSION;
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.json', 'icon.svg', 'icon-180.png', 'icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
