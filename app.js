@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Plex Music Lite', VER = '0.7.0';
+const APP = 'Plex Music Lite', VER = '0.8.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -185,8 +185,36 @@ function img(m, thumb, size = 300) {
 // Every audio library is either mixed into "music" or gets its own section on Home ("shelf")
 const isBookLib = t => /audio\s*-?\s*books?|h[öo]rb[üu]ch/i.test(t || '');
 const SHELF_WORDS = /audio\s*-?\s*books?|h[öo]rb[üu]ch|podcast|language|lesson|learn|course|spoken|lecture|sleep|meditat|kids|stor(y|ies)/i;
-const defaultRole = t => SHELF_WORDS.test(t || '') ? 'shelf' : 'music';
-const roleOf = l => l.role || defaultRole(l.title);
+const defaultRole = t => /music/i.test(t || '') && !SHELF_WORDS.test(t || '') ? 'music' : 'shelf';
+const libId = l => `${l.serverId}|${l.key}`;
+const roleOf = l => store.get('roles', {})[libId(l)] || defaultRole(l.title);
+// S.selected = every audio library we know about that isn't hidden
+function computeSelected() {
+  S.selected = store.get('allLibs', []).filter(l => roleOf(l) !== 'hide');
+  store.set('libs', S.selected);
+}
+function libsChanged() {
+  S.cache = {}; store.del('stations2'); computeSelected();
+}
+// Looks at every server on the account and remembers all audio libraries (offline servers keep their last list)
+let libsRefresh = null;
+function refreshAllLibs() {
+  if (libsRefresh) return libsRefresh;
+  libsRefresh = (async () => {
+    const servers = await loadServers();
+    const prev = store.get('allLibs', []);
+    const res = await Promise.allSettled(servers.map(async sv => {
+      const mc = await withTimeout(pms(sv.clientIdentifier, '/library/sections'), 20000, 'timed out');
+      return (mc.Directory || []).filter(d => d.type === 'artist').map(d => ({ serverId: sv.clientIdentifier, key: d.key, title: d.title, serverName: sv.name }));
+    }));
+    let all = [];
+    res.forEach((r, i) => { all = all.concat(r.status === 'fulfilled' ? r.value : prev.filter(l => l.serverId === servers[i].clientIdentifier)); });
+    const changed = JSON.stringify(all) !== JSON.stringify(prev);
+    store.set('allLibs', all); computeSelected();
+    return changed;
+  })().finally(() => { setTimeout(() => { libsRefresh = null; }, 60000); });
+  return libsRefresh;
+}
 const musicLibs = () => S.selected.filter(l => roleOf(l) === 'music');
 const shelfLibs = () => S.selected.filter(l => roleOf(l) === 'shelf');
 async function eachLib(fn, libs = musicLibs()) {
@@ -268,16 +296,6 @@ async function playStation(st) {
 }
 
 /* ---------- audiobooks: any music-type library named like "Audiobooks" ---------- */
-async function migrateLibs() {
-  if (store.get('libsV2')) return;
-  const ids = [...new Set(S.selected.map(l => l.serverId))];
-  const out = await Promise.allSettled(ids.map(async sid => ((await pms(sid, '/library/sections')).Directory || [])
-    .filter(d => d.type === 'artist' && defaultRole(d.title) === 'shelf' && !S.selected.some(x => x.serverId === sid && x.key === d.key))
-    .map(d => ({ serverId: sid, key: d.key, title: d.title, serverName: '', role: 'shelf' }))));
-  S.selected = S.selected.map(l => ({ ...l, role: roleOf(l) })).concat(out.filter(o => o.status === 'fulfilled').flatMap(o => o.value));
-  store.set('libs', S.selected); store.set('libsV2', 1);
-}
-
 async function shuffleEverything() {
   S.station = { sid: '', rk: 'all', title: 'shuffle all' }; stationRun++;
   location.hash = '#/now'; player.setStatus('Mixing everything…');
@@ -349,8 +367,8 @@ function listView({ title, data, kind, sorts }) {
 const views = {
   async home() {
     const t = player.current();
-    await migrateLibs().catch(() => {});
     const shelves = shelfLibs();
+    if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
     main().innerHTML = `<div class="home">
       <div class="hello">${MASCOT}<div class="bubble">hi! what are we<br>listening to? <span class="cursor">▍</span></div></div>
@@ -495,11 +513,11 @@ const views = {
     loading('Finding your Plex servers…');
     let servers; try { servers = await loadServers(true); } catch (e) { if (e.status === 401) return signOut(); throw e; }
     main().innerHTML = `<h1>Servers &amp; libraries</h1>
-      <p class="muted">Music libraries are mixed together. Anything else, like audiobooks or language, gets its own spot on home.</p>
+      <p class="muted">Changes apply right away. Only libraries named "Music" are mixed into music; everything else gets its own spot on home.</p>
       <div id="srvList">${servers.map(s => `<div class="server" data-sid="${esc(s.clientIdentifier)}">
         <h3>${esc(s.name)} ${s.owned ? '' : '<span class="muted" style="font-weight:400">(shared with you)</span>'}</h3>
         <div class="libs muted">Connecting…</div></div>`).join('') || '<div class="empty">No Plex servers found on this account.</div>'}</div>
-      <div class="toolbar" style="margin-top:20px"><button class="btn" data-act="saveLibs">Save</button>
+      <div class="toolbar" style="margin-top:20px"><a class="btn" href="#/home">Done</a>
       <button class="btn ghost" data-act="signOut">Sign out</button></div>
       <p class="muted" style="font-family:var(--mono);font-size:13px;margin-top:28px">version ${VER} · <button class="linkish" data-act="forceUpdate">check for update</button></p>`;
     servers.forEach(s => connectBox(s));
@@ -514,14 +532,17 @@ function connectBox(s) {
   connect(s.clientIdentifier, report => { if (!S.conn[s.clientIdentifier]) box.innerHTML = showReport(report, 'Connecting…'); })
     .then(() => pms(s.clientIdentifier, '/library/sections')).then(mc => {
       const libs = (mc.Directory || []).filter(d => d.type === 'artist');
+      // keep the master list in sync with what this server has
+      const all = store.get('allLibs', []).filter(x => x.serverId !== s.clientIdentifier)
+        .concat(libs.map(d => ({ serverId: s.clientIdentifier, key: d.key, title: d.title, serverName: s.name })));
+      if (JSON.stringify(all) !== JSON.stringify(store.get('allLibs', []))) { store.set('allLibs', all); libsChanged(); }
       box.classList.remove('muted');
       box.innerHTML = libs.length ? libs.map(l => {
-        const had = S.selected.find(x => x.serverId === s.clientIdentifier && x.key === l.key);
-        const role = had ? roleOf(had) : (S.selected.length ? 'hide' : defaultRole(l.title));
+        const role = roleOf({ serverId: s.clientIdentifier, key: l.key, title: l.title });
         return `<div class="librow"><span class="ellipsis">${esc(l.title)}</span>
-          <select class="field rolesel" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}">
+          <select class="field rolesel" data-sid="${esc(s.clientIdentifier)}" data-key="${esc(l.key)}" data-title="${esc(l.title)}" data-sname="${esc(s.name)}">
             <option value="music" ${role === 'music' ? 'selected' : ''}>mix into music</option>
-            <option value="shelf" ${role === 'shelf' ? 'selected' : ''}>own section on home</option>
+            <option value="shelf" ${role === 'shelf' ? 'selected' : ''}>show on home</option>
             <option value="hide" ${role === 'hide' ? 'selected' : ''}>hide</option></select></div>`;
       }).join('') : '<span class="muted">No music libraries on this server.</span>';
     }).catch(e => {
@@ -621,6 +642,10 @@ async function route() {
   const [, name = '', ...args] = (location.hash || '').split('/');
   if (!name) { location.hash = S.selected.length ? '#/home' : '#/settings'; return; }
   if (!views[name]) { location.hash = '#/home'; return; }
+  if (!store.get('allLibs', []).length && name !== 'settings') {
+    loading('Finding your libraries…');
+    try { await refreshAllLibs(); } catch {}
+  }
   if (!S.selected.length && name !== 'settings') {
     location.hash = '#/settings'; return;
   }
@@ -782,14 +807,14 @@ const actions = {
   toggleShuffle: () => player.toggleShuffle(),
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
-  saveLibs() {
-    S.station = null; store.del('stations2'); delete S.cache.homeAlbums;  store.set('libsV2', 1); S.selected = [...document.querySelectorAll('#srvList select.rolesel')].filter(cb => cb.value !== 'hide').map(cb => ({ role: cb.value,
-      serverId: cb.closest('.server').dataset.sid, key: cb.dataset.key, title: cb.dataset.title, serverName: cb.dataset.sname }));
-    store.set('libs', S.selected); S.cache = {};
-    location.hash = S.selected.length ? '#/home' : '#/settings';
-  },
 };
 
+document.addEventListener('change', e => {
+  const sel = e.target.closest('select.rolesel'); if (!sel) return;
+  const roles = store.get('roles', {}); roles[`${sel.dataset.sid}|${sel.dataset.key}`] = sel.value; store.set('roles', roles);
+  S.station = null; libsChanged();
+  sel.classList.add('saved'); setTimeout(() => sel.classList.remove('saved'), 700);
+});
 document.addEventListener('click', e => {
   const rt = e.target.closest('[data-retry]'); if (rt) { const s = S.servers.find(x => x.clientIdentifier === rt.dataset.retry); delete S.conn[rt.dataset.retry]; return s && connectBox(s); }
   const ms = e.target.closest('[data-manual-save]'); if (ms) {
@@ -827,6 +852,7 @@ async function forceUpdate() {
   } catch {}
   location.replace(location.pathname + '?v=' + Date.now() + location.hash);
 }
+if (store.get('allLibs', []).length) computeSelected();
 // hide broken cover images instead of showing the broken-image icon
 document.addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.removeAttribute('src'); }, true);
 route();
