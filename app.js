@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.5';
+const APP = 'Chibimonk', VER = '0.9.6';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -369,7 +369,7 @@ const views = {
     const t = player.current();
     const shelves = shelfLibs();
     if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
-    const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}>${BIG(icon)}<span class="hname">${name}</span><span class="muted hhint">${hint}</span></a>`;
+    const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}><span class="hname">${name}</span><span class="muted hhint">${hint}</span><span class="hgo">›</span></a>`;
     main().innerHTML = `<div class="home">
       <div class="hometitle"><div class="ht-name">Chibimonk</div><div class="ht-sub">what are we listening to? <span class="cursor">▍</span></div></div>
       <div class="home-menu">
