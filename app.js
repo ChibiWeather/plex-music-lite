@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.7';
+const APP = 'Chibimonk', VER = '0.9.8';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -315,6 +315,7 @@ async function randomAlbums(n = 24) {
 }
 
 
+const pageHead = (artKey, title, sub = '') => `<div class="pagehead"><img src="art/${ART[artKey] || artKey}.webp" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}</div></div>`;
 /* ---------- A–Z jump bar (sticky, for long lists) ---------- */
 const AZ = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 const letterOf = t => { const c = (t || '').trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
@@ -356,7 +357,7 @@ function trackRows(tracks, { withArt = false, showArtist = false } = {}) {
   const cur = player.current();
   return `<ol class="tracks">${tracks.map((t, i) => `
     <li class="${withArt ? 'withart' : ''} ${cur && cur.ratingKey === t.ratingKey && cur._s === t._s ? 'playing' : ''}" data-play="${i}">
-      ${withArt ? `<img loading="lazy" src="${esc(img(t, t.parentThumb || t.thumb, 100))}" alt="">` : `<span class="n">${t.index || i + 1}</span>`}
+      ${withArt ? `<img loading="lazy" src="${esc(img(t, t.parentThumb || t.thumb, 100) || 'art/radio-sm.webp')}" alt="" data-fallback="art/radio-sm.webp">` : `<span class="n">${t.index || i + 1}</span>`}
       <div class="ellipsis"><div class="ellipsis">${esc(t.title)}</div>${showArtist || withArt ? `<div class="sub ellipsis">${esc(t.originalTitle || t.grandparentTitle)}${withArt && t.parentTitle ? ' · ' + esc(t.parentTitle) : ''}</div>` : ''}</div>
       <span class="d">${fmt(t.duration)}</span></li>`).join('')}</ol>`;
 }
@@ -406,7 +407,7 @@ const views = {
       </div>`;
   },
   async songs() {
-    main().innerHTML = `<h1>Songs</h1><div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
+    main().innerHTML = `${pageHead('songs', 'Songs')}<div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
       ${azBar()}<div id="songList"></div><div id="more" class="spinner"></div>`;
     const per = 150; const libs = musicLibs();
     let q = S.cache.songQ || '', busy = false, all = [], pos = {}, done = {}, gen = 0;
@@ -448,7 +449,22 @@ const views = {
     loading(); const lib = shelfLibs()[+i]; if (!lib) { location.hash = '#/home'; return; }
     const { items, errs } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 9, sort: 'titleSort' })).Metadata), [lib]);
     items.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    main().innerHTML = `${back()}<h1>${esc(lib.title)}</h1><div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…"></div>
+    const icon = shelfIcon(lib.title);
+    // A podcast-style library with a single show: list its episodes right here
+    if (items.length === 1) {
+      const show = items[0];
+      const eps = tag(show._s, (await pms(show._s, `/library/metadata/${show.ratingKey}/children`)).Metadata);
+      main().innerHTML = `${back()}${pageHead(icon, lib.title, `${eps.length} episodes`)}
+        <div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…">
+        <button class="btn" data-act="playAll">▶ Play</button></div>${azBar()}${errBox(errs)}<div id="shlist"></div>`;
+      const draw = () => { const q = $('#shf').value.trim().toLowerCase();
+        const list = eps.filter(t => !q || (t.title || '').toLowerCase().includes(q));
+        $('#shlist').innerHTML = trackRows(list, { withArt: false }); setList(list);
+        $('#shlist').querySelectorAll('.tracks li').forEach((li, j) => { li.dataset.azkey = list[j].titleSort || list[j].title; });
+        syncBar(markLetters($('#shlist'))); };
+      $('#shf').oninput = draw; draw(); return;
+    }
+    main().innerHTML = `${back()}${pageHead(icon, lib.title, `${items.length} items`)}<div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…"></div>
       ${azBar()}${errBox(errs)}<div class="grid" id="shgrid"></div>`;
     const draw = () => { const q = $('#shf').value.trim().toLowerCase();
       const list = items.filter(b => !q || (b.title + ' ' + (b.parentTitle || '')).toLowerCase().includes(q));
@@ -458,7 +474,7 @@ const views = {
   },
   async stations() {
     loading(); const data = await getRootStations();
-    main().innerHTML = `<h1>Playlists</h1>${azBar()}${errBox(data.errs)}${stationTiles(data.items)}`;
+    main().innerHTML = `${pageHead('stations', 'Playlists', `${data.items.length} playlists`)}${azBar()}${errBox(data.errs)}${stationTiles(data.items)}`;
     syncBar(markLetters(main()));
   },
   async now() {
@@ -558,7 +574,7 @@ const views = {
   },
   async search() {
     const q = S.cache.lastQuery || '';
-    main().innerHTML = `<h1>Search</h1><div class="toolbar"><input class="field grow" id="q" type="search" placeholder="Artists, albums, songs…" value="${esc(q)}" autofocus></div><div id="results"></div>`;
+    main().innerHTML = `${pageHead('search', 'Search')}<div class="toolbar"><input class="field grow" id="q" type="search" placeholder="Artists, albums, songs…" value="${esc(q)}" autofocus></div><div id="results"></div>`;
     let timer; const run = () => { clearTimeout(timer); timer = setTimeout(() => doSearch($('#q').value.trim()), 300); };
     $('#q').oninput = run; $('#q').focus(); if (q) doSearch(q);
   },
