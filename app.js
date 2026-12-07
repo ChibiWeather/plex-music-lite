@@ -77,16 +77,29 @@ async function waitForPin(pin, authUrl, w) {
     <button class="btn ghost" data-act="cancelSignIn">Cancel</button></div>`;
   const ro = $('#reopenSignIn'); if (ro && nativeBrowser()) ro.addEventListener('click', e => { e.preventDefault(); w = openSignIn(authUrl); });
   const until = pin.at ? pin.at + 15 * 60 * 1000 : Date.now() + 15 * 60 * 1000;
+  // iOS can freeze a request while the Plex sheet covers the app, so each check has a hard timeout,
+  // and closing the sheet or coming back to the app checks again straight away.
+  let wake = null;
+  const kick = () => { if (wake) { const f = wake; wake = null; f(); } };
+  const onVis = () => { if (document.visibilityState === 'visible') kick(); };
+  document.addEventListener('visibilitychange', onVis);
+  window.addEventListener('focus', kick);
+  const B = nativeBrowser(); let bl = null;
+  if (B && B.addListener) { try { bl = await B.addListener('browserFinished', kick); } catch {} }
+  const done = () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', kick); try { bl && bl.remove(); } catch {} };
   while (Date.now() < until && store.get('pendingPin')) {
-    let p; try { p = await tv(`/api/v2/pins/${pin.id}`, { token: null }); } catch { p = null; }
+    let p; try { p = await withTimeout(tv(`/api/v2/pins/${pin.id}`, { token: null }), 6000); } catch { p = null; }
+    if (!store.get('pendingPin')) break;
     if (p && p.authToken) {
+      done();
       S.token = p.authToken; store.set('token', S.token); store.del('pendingPin');
       try { w && w.close(); } catch {}
       location.hash = '#/home';
       return route();
     }
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise(r => { wake = r; setTimeout(kick, 2000); });
   }
+  done();
   if (store.get('pendingPin')) { store.del('pendingPin'); renderLogin('Sign-in timed out. Try again.'); }
 }
 
