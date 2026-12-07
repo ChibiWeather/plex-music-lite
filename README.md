@@ -6,6 +6,7 @@ A simple music player for Plex, made for iPhone and iPad (works in any browser t
 - **Search:** type an artist, album or song. Tap a song to play it.
 - **Playing:** big album artwork, the song, artist and album, simple controls, and a row of stations to switch with one tap.
 - **Libraries:** sign in with Plex and tick which servers' music libraries to use. Nothing else shows up.
+- Spotty signal (driving): the current song and the next 3 are saved to the device ahead of time, and a dropout picks up from the same spot instead of skipping songs.
 - Lock-screen controls work. If your phone can't play a file's format, Plex converts it to MP3. Finished songs are marked as played in Plex.
 
 ## Put it on your iPhone / iPad

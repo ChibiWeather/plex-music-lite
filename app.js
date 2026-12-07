@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.8';
+const APP = 'Chibimonk', VER = '0.9.9';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -768,7 +768,98 @@ const player = (() => {
   let queue = [], order = [], pos = -1, shuffle = false, triedTranscode = false, status = '';
   const cur = () => (pos >= 0 ? queue[order[pos]] : null);
 
-  function streamUrl(t, transcode) {
+  /* Spotty signal (driving): the current song and the next few are downloaded to the device ahead of time,
+     and a dropout resumes from the same spot (saved copy first, else retry/reconnect) instead of skipping songs. */
+  const AHEAD = 3, MAX_BYTES = 450e6, BIG = 150e6;
+  const pre = new Map();                      // key -> { state: loading|ready|failed, url, bytes, tries, retryAt, ctl }
+  const keyOf = t => `${t._s}|${t.ratingKey}`;
+  let prefetching = false, base = 0, retries = 0, retryTimer = null, stallTimer = null, usingSaved = false;
+  const MIME = { mp3: 'audio/mpeg', flac: 'audio/flac', mp4: 'audio/mp4', m4a: 'audio/mp4', aac: 'audio/mp4', alac: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg' };
+  const partOf = t => t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
+  function needsTranscode(t) {
+    const m = t.Media && t.Media[0], mime = m && MIME[(m.container || '').toLowerCase()];
+    if (!partOf(t)) return true;
+    return !!mime && !audio.canPlayType(mime);
+  }
+  const savedFor = t => { const e = t && pre.get(keyOf(t)); return e && e.state === 'ready' ? e : null; };
+  function upcoming() {                       // current song + the next AHEAD in play order (shuffle included)
+    const out = []; for (let p = Math.max(pos, 0); p < order.length && out.length <= AHEAD; p++) { const t = queue[order[p]]; if (t) out.push(t); }
+    return out;
+  }
+  function prune(keep) {
+    const ks = new Set(keep.map(keyOf));
+    for (const [k, e] of pre) if (!ks.has(k)) { try { e.ctl && e.ctl.abort(); } catch {} if (e.url) URL.revokeObjectURL(e.url); pre.delete(k); }
+  }
+  const savedBytes = () => [...pre.values()].reduce((n, e) => n + (e.bytes || 0), 0);
+  async function prefetch() {
+    if (prefetching) return; prefetching = true;
+    try {
+      for (;;) {
+        const want = upcoming(); prune(want);
+        const now = Date.now();
+        const t = want.find(x => { const e = pre.get(keyOf(x)); return !e || (e.state === 'failed' && e.retryAt < now && e.tries < 6); });
+        if (!t || savedBytes() > MAX_BYTES || navigator.onLine === false) break;
+        await download(t);
+      }
+    } finally { prefetching = false; }
+    if (!$('#queue').hidden) drawQueue();
+  }
+  async function download(t) {
+    const k = keyOf(t), old = pre.get(k), e = { state: 'loading', tries: (old ? old.tries : 0) + 1 };
+    pre.set(k, e);
+    try {
+      const c = await withTimeout(connect(t._s), 20000);
+      const part = partOf(t), tc = needsTranscode(t) || (part && part.size > BIG);
+      const ctl = new AbortController(); e.ctl = ctl;
+      let idle = setTimeout(() => ctl.abort(), 30000);
+      const r = await fetch(streamUrl(t, tc), { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const reader = r.body.getReader(), chunks = []; let n = 0;
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        chunks.push(value); n += value.length;
+        clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 30000);   // gave up only if nothing arrives for 30 s
+      }
+      clearTimeout(idle);
+      if (pre.get(k) !== e) return;           // no longer wanted
+      const type = tc ? 'audio/mpeg' : (MIME[((t.Media[0].container) || '').toLowerCase()] || r.headers.get('content-type') || 'audio/mpeg');
+      e.url = URL.createObjectURL(new Blob(chunks, { type })); e.bytes = n; e.state = 'ready'; e.ctl = null;
+      if (!$('#queue').hidden) drawQueue();
+    } catch {
+      if (pre.get(k) === e) { e.state = 'failed'; e.ctl = null; e.retryAt = Date.now() + Math.min(60000, 5000 * e.tries); setTimeout(prefetch, Math.min(60000, 5000 * e.tries) + 100); }
+    }
+  }
+  // base = where in the song a resumed (transcoded) stream starts, so positions stay right
+  function setSrc(src, at = 0, from = 0) {
+    base = from; audio.src = src;
+    if (at > 1) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = at; } catch {} }, { once: true });
+    audio.play().catch(() => {});
+  }
+  // A dropout or stall: use the saved copy if there is one, otherwise reconnect and retry the same spot.
+  function recover() {
+    const t = cur(); if (!t || retryTimer) return;
+    clearTimeout(stallTimer);
+    const at = base + (audio.currentTime || 0), saved = savedFor(t);
+    if (saved && !usingSaved) { usingSaved = true; return setSrc(saved.url, at); }
+    retries++;
+    // Long dead zone: if a later song is already on the device, play that rather than sit in silence
+    if (retries > 2) { for (let p = pos + 1; p < order.length; p++) if (savedFor(queue[order[p]])) { pos = p; return load(); } }
+    if (retries > 25) return api.next();
+    setStatusLine('Signal lost, retrying…');
+    retryTimer = setTimeout(async () => {
+      retryTimer = null; if (cur() !== t) return;
+      delete S.conn[t._s];                    // the address may have changed (home wifi -> cell)
+      try { await withTimeout(connect(t._s), 20000); } catch { return recover(); }
+      if (cur() !== t) return;
+      const s2 = savedFor(t); if (s2) { usingSaved = true; return setSrc(s2.url, at); }
+      const tc = triedTranscode = needsTranscode(t);   // try the original file again; a real format problem still falls back
+      usingSaved = false; setSrc(streamUrl(t, tc, tc ? at : 0), tc ? 0 : at, tc ? at : 0);
+      prefetch();
+    }, Math.min(15000, 1500 * retries));
+  }
+  function setStatusLine(msg) { const el = $('#npArtist'); if (el && msg) el.textContent = msg; }
+
+  function streamUrl(t, transcode, offset = 0) {
     const c = S.conn[t._s];
     if (!transcode) {
       const part = t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
@@ -776,7 +867,7 @@ const player = (() => {
     }
     return `${c.uri}/music/:/transcode/universal/start.mp3?${qs({
       path: `/library/metadata/${t.ratingKey}`, mediaIndex: 0, partIndex: 0, protocol: 'http',
-      directPlay: 0, directStream: 0, hasMDE: 1, session: uuid(), ...plexParams(c.token) })}`;
+      directPlay: 0, directStream: 0, hasMDE: 1, session: uuid(), offset: offset > 1 ? Math.floor(offset) : null, ...plexParams(c.token) })}`;
   }
   function buildOrder(start) {
     order = queue.map((_, i) => i);
@@ -788,9 +879,17 @@ const player = (() => {
   }
   async function load() {
     const t = cur(); if (!t) return;
-    triedTranscode = false;
-    await connect(t._s);
-    audio.src = streamUrl(t); audio.play().catch(() => {});
+    triedTranscode = false; retries = 0; clearTimeout(retryTimer); retryTimer = null; clearTimeout(stallTimer);
+    const saved = savedFor(t);
+    if (saved) { usingSaved = true; setSrc(saved.url); }
+    else {
+      usingSaved = false;
+      try { await withTimeout(connect(t._s), 20000); } catch {}
+      if (cur() !== t) return;
+      if (S.conn[t._s]) { triedTranscode = needsTranscode(t); setSrc(streamUrl(t, triedTranscode)); }
+      else { audio.removeAttribute('src'); recover(); }
+    }
+    prefetch();
     if (S.station) rememberStationArt(S.station, t.parentThumb || t.thumb);
     ui();
     if (location.hash === '#/now') views.now();
@@ -819,12 +918,26 @@ const player = (() => {
       const t = queue[qi]; if (p < pos) return '';
       return `<li class="${p === pos ? 'cur' : ''}" data-qpos="${p}"><div class="ellipsis"><div class="ellipsis">${esc(t.title)}</div>
         <div class="muted ellipsis" style="font-size:13px">${esc(t.originalTitle || t.grandparentTitle)}</div></div>
+        ${savedFor(t) ? '<span class="muted" title="Saved on this device" style="font-size:13px">✓ saved</span>' : ''}
         ${p === pos ? '<span>▶</span>' : `<button data-qrm="${p}" title="Remove">✕</button>`}</li>`;
     }).join('') || '<li class="muted">Queue is empty.</li>';
   }
   function scrobble(t) {
-    const c = S.conn[t._s]; if (!c) return;
-    fetch(`${c.uri}/:/scrobble?${qs({ key: t.ratingKey, identifier: 'com.plexapp.plugins.library', ...plexParams(c.token) })}`).catch(() => {});
+    const q = store.get('scrobbleQ', []); q.push({ s: t._s, k: t.ratingKey }); store.set('scrobbleQ', q.slice(-200));
+    flushScrobbles();
+  }
+  // "Played" marks made with no signal are kept and sent when the connection is back
+  let flushing = false;
+  async function flushScrobbles() {
+    if (flushing) return; flushing = true;
+    try {
+      for (let q = store.get('scrobbleQ', []); q.length; q = store.get('scrobbleQ', [])) {
+        const it = q[0], c = S.conn[it.s]; if (!c) break;
+        const r = await withTimeout(fetch(`${c.uri}/:/scrobble?${qs({ key: it.k, identifier: 'com.plexapp.plugins.library', ...plexParams(c.token) })}`), 10000);
+        if (!r.ok && r.status !== 404) break;
+        store.set('scrobbleQ', store.get('scrobbleQ', []).slice(1));
+      }
+    } catch {} finally { flushing = false; }
   }
   const api = {
     current: cur,
@@ -839,33 +952,59 @@ const player = (() => {
     toggle() { if (!cur()) return; audio.paused ? audio.play() : audio.pause(); },
     toggleShuffle() {
       if (!cur()) { shuffle = !shuffle; return ui(); }
-      const curIdx = order[pos]; shuffle = !shuffle; buildOrder(curIdx); ui();
+      const curIdx = order[pos]; shuffle = !shuffle; buildOrder(curIdx); ui(); prefetch();
     },
     jump(p) { pos = p; load(); },
+    prefetch,
     addShuffled(tracks) {
       for (const t of tracks) {
         queue.push(t); const at = pos + 1 + (Math.random() * (order.length - pos) | 0);
         order.splice(at, 0, queue.length - 1);
       }
       if (!$('#queue').hidden) drawQueue();
+      prefetch();
     },
     setStatus(s) { status = s; if (location.hash === '#/now' && !cur()) views.now(); },
     status: () => status,
     paused: () => audio.paused,
     shuffled: () => shuffle,
     seekFrac(f) { if (audio.duration) audio.currentTime = f * audio.duration; },
-    remove(p) { order.splice(p, 1); drawQueue(); },
+    remove(p) { order.splice(p, 1); drawQueue(); prefetch(); },
     clear() { order = pos >= 0 ? [order[pos]] : []; pos = order.length ? 0 : -1; drawQueue(); },
-    stop() { audio.pause(); audio.removeAttribute('src'); queue = []; order = []; pos = -1; ui(); },
+    stop() { audio.pause(); audio.removeAttribute('src'); queue = []; order = []; pos = -1; clearTimeout(retryTimer); retryTimer = null; prune([]); ui(); },
     drawQueue, ui,
   };
   audio.addEventListener('play', ui); audio.addEventListener('pause', ui);
-  audio.addEventListener('ended', () => { const t = cur(); if (t) scrobble(t); api.next(); });
+  audio.addEventListener('ended', () => {
+    const t = cur(); if (!t) return;
+    // A stream cut off by a dropout can look like the song ended early: pick up from there instead
+    const len = (t.duration || 0) / 1000;
+    if (!usingSaved && len > 30 && base + audio.currentTime < len - 8) return recover();
+    scrobble(t); api.next();
+  });
   audio.addEventListener('error', () => {
     const t = cur(); if (!t || !audio.src) return;
-    if (!triedTranscode) { triedTranscode = true; audio.src = streamUrl(t, true); audio.play().catch(() => {}); }
-    else api.next();
+    const code = audio.error && audio.error.code;
+    if (usingSaved && code !== 2) {          // saved copy won't play: drop it and stream instead
+      const e = pre.get(keyOf(t)); if (e) { if (e.url) URL.revokeObjectURL(e.url); e.url = null; e.state = 'failed'; e.tries = 9; }
+      usingSaved = false; triedTranscode = true;
+      const at = base + audio.currentTime; return S.conn[t._s] ? setSrc(streamUrl(t, true, at), 0, at) : recover();
+    }
+    if (code === 3 || code === 4) {
+      if (!triedTranscode) { triedTranscode = true; const at = base + audio.currentTime; return setSrc(streamUrl(t, true, at), 0, at); }
+    }
+    recover();                               // network trouble: retry the same song, don't skip it
   });
+  // Playback stuck waiting for data for 10 s while it should be playing
+  const armStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { if (!audio.paused && cur()) recover(); }, 10000); };
+  audio.addEventListener('waiting', armStall);
+  audio.addEventListener('stalled', () => { if (!audio.paused) armStall(); });
+  audio.addEventListener('playing', () => { clearTimeout(stallTimer); retries = 0; ui(); });
+  window.addEventListener('online', () => {
+    flushScrobbles(); prefetch();
+    if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; retries = Math.max(retries - 1, 0); recover(); }
+  });
+  setInterval(() => { if (cur()) prefetch(); }, 30000);
   audio.addEventListener('timeupdate', () => {
     if (!audio.duration) return;
     if (!seeking) $('#seek').value = Math.round(audio.currentTime / audio.duration * 1000);
