@@ -1,0 +1,8 @@
+.npm-cache/
+ios/node_modules/
+ios/www/
+ios/build/
+ios/ios/App/App/public/
+ios/ios/App/App/capacitor.config.json
+ios/ios/App/App/config.xml
+xcuserdata/

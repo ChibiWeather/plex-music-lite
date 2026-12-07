@@ -57,16 +57,25 @@ async function signIn() {
   const pin = await tv('/api/v2/pins?strong=true', { method: 'POST', token: null });
   store.set('pendingPin', { id: pin.id, code: pin.code, at: Date.now() });
   const authUrl = 'https://app.plex.tv/auth#?' + qs({ clientID: clientId, code: pin.code, 'context[device][product]': APP });
-  const w = window.open(authUrl, '_blank');
+  const w = openSignIn(authUrl);
   return waitForPin(pin, authUrl, w);
+}
+
+// In the iPhone/iPad app, Plex sign-in opens in an in-app browser sheet; on the web, a new tab.
+const nativeBrowser = () => window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser;
+function openSignIn(url) {
+  const B = nativeBrowser();
+  if (B) { B.open({ url, presentationStyle: 'popover' }).catch(() => {}); return { close: () => B.close().catch(() => {}) }; }
+  return window.open(url, '_blank');
 }
 
 // Polls plex.tv until the PIN is linked. Survives the app being reloaded (iOS home-screen apps often are).
 async function waitForPin(pin, authUrl, w) {
   $('#main').innerHTML = `<div class="notice" style="margin:10vh auto"><h1>Waiting for Plex…</h1>
     <p>Finish signing in on the Plex page, then come back here.</p>
-    ${authUrl ? `<p><a class="btn ghost" href="${esc(authUrl)}" target="_blank" rel="noopener">Open Plex sign-in again</a></p>` : ''}
+    ${authUrl ? `<p><a class="btn ghost" id="reopenSignIn" href="${esc(authUrl)}" target="_blank" rel="noopener">Open Plex sign-in again</a></p>` : ''}
     <button class="btn ghost" data-act="cancelSignIn">Cancel</button></div>`;
+  const ro = $('#reopenSignIn'); if (ro && nativeBrowser()) ro.addEventListener('click', e => { e.preventDefault(); w = openSignIn(authUrl); });
   const until = pin.at ? pin.at + 15 * 60 * 1000 : Date.now() + 15 * 60 * 1000;
   while (Date.now() < until && store.get('pendingPin')) {
     let p; try { p = await tv(`/api/v2/pins/${pin.id}`, { token: null }); } catch { p = null; }

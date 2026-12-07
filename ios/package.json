@@ -1,0 +1,14 @@
+{
+  "name": "chibimonk-ios",
+  "version": "0.9.8",
+  "private": true,
+  "scripts": {
+    "sync": "sh sync-web.sh && npx cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/browser": "^8.0.5",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3"
+  }
+}

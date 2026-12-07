@@ -1,0 +1,10 @@
+{
+  "appId": "com.keith.chibimonk",
+  "appName": "Chibimonk",
+  "webDir": "www",
+  "backgroundColor": "#f7ead3",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  }
+}
