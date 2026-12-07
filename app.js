@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.6';
+const APP = 'Chibimonk', VER = '0.9.7';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -276,7 +276,7 @@ function stationTiles(list) {
   const cur = S.station && stationId(S.station);
   return `<ul class="slist">${list.map((st, i) => {
     const art = stationArt(st); const on = stationId(st) === cur;
-    return `<li class="srow${on ? ' on' : ''}" data-station="${i}">
+    return `<li class="srow${on ? ' on' : ''}" data-station="${i}" data-azkey="${esc(st.title)}">
       ${art ? `<img class="sart" src="${esc(art)}" alt="" loading="lazy">` : `<div class="sart ph">♪</div>`}
       <div class="sname">${esc(st.title)}<div class="smeta">${on ? '<span class="snow">▶ playing</span>' : st.count + ' songs'}</div></div></li>`;
   }).join('') || '<div class="empty">No music playlists on your selected servers yet. Make one in Plex and it shows up here.</div>'}</ul>`;
@@ -313,6 +313,29 @@ async function randomAlbums(n = 24) {
   for (let i = items.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [items[i], items[j]] = [items[j], items[i]]; }
   return items.filter(a => a.thumb).slice(0, n);
 }
+
+
+/* ---------- A–Z jump bar (sticky, for long lists) ---------- */
+const AZ = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const letterOf = t => { const c = (t || '').trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
+const azBar = have => `<nav class="azbar" aria-label="Jump to letter">${AZ.map(L =>
+  `<button data-az="${L}" class="${have && !have.has(L) ? 'off' : ''}">${L}</button>`).join('')}</nav>`;
+// marks the first item of each letter with data-azmark, returns the set of letters present
+function markLetters(container, getTitle) {
+  const have = new Set(); container.querySelectorAll('[data-azkey]').forEach(el => {
+    const L = letterOf(el.dataset.azkey); if (!have.has(L)) { have.add(L); el.dataset.azmark = L; } });
+  return have;
+}
+function syncBar(have) { document.querySelectorAll('.azbar [data-az]').forEach(b => b.classList.toggle('off', !have.has(b.dataset.az))); }
+function jumpTo(L) {
+  if (azHandler) return azHandler(L);
+  let el = $(`[data-azmark="${L}"]`);
+  if (!el) { const i = AZ.indexOf(L); for (let j = i + 1; j < AZ.length && !el; j++) el = $(`[data-azmark="${AZ[j]}"]`); }
+  if (!el) return;
+  const bar = $('.azbar'); const off = (bar ? bar.offsetHeight : 0) + 10;
+  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'auto' });
+}
+let azHandler = null; // set by views that need custom jumping (songs)
 
 /* ---------- rendering ---------- */
 const main = () => $('#main');
@@ -384,39 +407,59 @@ const views = {
   },
   async songs() {
     main().innerHTML = `<h1>Songs</h1><div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
-      <div id="songList"></div><div id="more" class="spinner"></div>`;
-    let start = 0, q = S.cache.songQ || '', busy = false, done = false, all = [];
-    const per = 150;
+      ${azBar()}<div id="songList"></div><div id="more" class="spinner"></div>`;
+    const per = 150; const libs = musicLibs();
+    let q = S.cache.songQ || '', busy = false, all = [], pos = {}, done = {}, gen = 0;
+    const counts = {}; // per library: [{key:'A', size}] from Plex, used to jump to a letter
     const load = async () => {
-      if (busy || done) return; busy = true; $('#more').textContent = 'loading…';
-      const myQ = q;
-      const { items } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
-        { type: 10, sort: 'titleSort', title: myQ || null, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': per })).Metadata));
-      if (myQ !== q || !$('#songList')) { busy = false; return; }
-      items.sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
-      all = all.concat(items); start += per; done = items.length < per * Math.max(1, musicLibs().length) && items.length < per;
-      if (!items.length) done = true;
+      if (busy || libs.every(l => done[libId(l)])) return; busy = true; $('#more').textContent = 'loading…';
+      const my = gen;
+      const { items } = await eachLib(async l => {
+        const id = libId(l); if (done[id]) return [];
+        const got = tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
+          { type: 10, sort: 'titleSort', title: q || null, 'X-Plex-Container-Start': pos[id] || 0, 'X-Plex-Container-Size': per })).Metadata);
+        pos[id] = (pos[id] || 0) + per; if (got.length < per) done[id] = true; return got;
+      }, libs);
+      busy = false;
+      if (my !== gen || !$('#songList')) return;
+      all = all.concat(items).sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
       $('#songList').innerHTML = trackRows(all, { withArt: true }); setList(all);
-      $('#more').textContent = done ? (all.length ? '' : 'no songs found') : ''; busy = false;
+      $('#songList').querySelectorAll('.tracks li').forEach((li, i) => { li.dataset.azkey = all[i].titleSort || all[i].title; });
+      markLetters($('#songList'));
+      $('#more').textContent = libs.every(l => done[libId(l)]) ? (all.length ? '' : 'no songs found') : '';
     };
-    const reset = () => { start = 0; done = false; all = []; $('#songList').innerHTML = ''; load(); };
+    const reset = startAt => { gen++; busy = false; all = []; pos = { ...(startAt || {}) }; done = {}; $('#songList').innerHTML = ''; window.scrollTo(0, 0); load(); };
     let tm; $('#sfilter').oninput = () => { clearTimeout(tm); tm = setTimeout(() => { q = S.cache.songQ = $('#sfilter').value.trim(); reset(); }, 300); };
+    azHandler = async L => {
+      if (q) { q = S.cache.songQ = ''; $('#sfilter').value = ''; }
+      const startAt = {};
+      await Promise.all(libs.map(async l => {
+        const id = libId(l);
+        if (!counts[id]) counts[id] = (await pms(l.serverId, `/library/sections/${l.key}/firstCharacter`, { type: 10 }).catch(() => ({}))).Directory || [];
+        let n = 0; for (const d of counts[id]) { const k = letterOf(d.key || d.title); if (AZ.indexOf(k) >= AZ.indexOf(L)) break; n += +d.size || 0; }
+        startAt[id] = n;
+      }));
+      reset(startAt);
+    };
     const io = new IntersectionObserver(e => { if (e[0].isIntersecting) load(); }, { rootMargin: '600px' });
     io.observe($('#more')); load();
   },
   async shelf(i) {
     loading(); const lib = shelfLibs()[+i]; if (!lib) { location.hash = '#/home'; return; }
     const { items, errs } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 9, sort: 'titleSort' })).Metadata), [lib]);
-    main().innerHTML = `${back()}<h1>${esc(lib.title)}</h1>${errBox(errs)}<div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…"></div>
-      <div class="grid" id="shgrid"></div>`;
+    items.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    main().innerHTML = `${back()}<h1>${esc(lib.title)}</h1><div class="toolbar"><input class="field grow" id="shf" type="search" placeholder="filter…"></div>
+      ${azBar()}${errBox(errs)}<div class="grid" id="shgrid"></div>`;
     const draw = () => { const q = $('#shf').value.trim().toLowerCase();
       const list = items.filter(b => !q || (b.title + ' ' + (b.parentTitle || '')).toLowerCase().includes(q));
-      $('#shgrid').innerHTML = list.map(b => card(b, 'album')).join('') || '<div class="empty">Nothing here.</div>'; };
+      $('#shgrid').innerHTML = list.map(b => card(b, 'album').replace('<div class="card', `<div data-azkey="${esc(b.titleSort || b.title)}" class="card`)).join('') || '<div class="empty">Nothing here.</div>';
+      syncBar(markLetters($('#shgrid'))); };
     $('#shf').oninput = draw; draw();
   },
   async stations() {
     loading(); const data = await getRootStations();
-    main().innerHTML = `<h1>Stations</h1>${errBox(data.errs)}${stationTiles(data.items)}`;
+    main().innerHTML = `<h1>Playlists</h1>${azBar()}${errBox(data.errs)}${stationTiles(data.items)}`;
+    syncBar(markLetters(main()));
   },
   async now() {
     const t = player.current();
@@ -449,17 +492,18 @@ const views = {
     const all = data.items.slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
     main().innerHTML = `<div class="pagehead"><img src="art/vinyl.webp" alt=""><div><h1>Artists</h1><div class="muted" id="cnt"></div></div></div>
       <div class="toolbar"><input class="field grow" id="filter" type="search" placeholder="filter artists…" value="${esc(S.cache.artistQ || '')}"></div>
-      ${errBox(data.errs)}<ul class="alist" id="alist"></ul>`;
+      ${azBar()}${errBox(data.errs)}<ul class="alist" id="alist"></ul>`;
     const draw = () => {
       const q = (S.cache.artistQ = $('#filter').value.trim()).toLowerCase();
       const list = all.filter(a => !q || (a.title || '').toLowerCase().includes(q));
       let last = '';
       $('#cnt').textContent = `${list.length} artists`;
       $('#alist').innerHTML = list.map(a => {
-        const L = (sortKey(a)[0] || '#').toUpperCase(); const letter = /[A-Z]/.test(L) ? L : '#';
-        const head = letter !== last ? `<li class="aletter">${(last = letter)}</li>` : '';
+        const letter = letterOf(a.titleSort || a.title);
+        const head = letter !== last ? `<li class="aletter" data-azmark="${letter}">${(last = letter)}</li>` : '';
         return `${head}<li data-go="#/artist/${esc(a._s)}/${esc(a.ratingKey)}">${esc(a.title)}</li>`;
       }).join('') || '<li class="empty">No artists.</li>';
+      syncBar(new Set([...document.querySelectorAll('#alist [data-azmark]')].map(e => e.dataset.azmark)));
     };
     $('#filter').oninput = draw; draw();
   },
@@ -667,6 +711,7 @@ async function route() {
   document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
+  azHandler = null;
   try {
     await views[name](...args.map(decodeURIComponent));
     if (location.hash === key) window.scrollTo(0, S.scroll[key] || 0);
@@ -830,6 +875,7 @@ document.addEventListener('change', e => {
   sel.classList.add('saved'); setTimeout(() => sel.classList.remove('saved'), 700);
 });
 document.addEventListener('click', e => {
+  const az = e.target.closest('[data-az]'); if (az) { if (!az.classList.contains('off')) jumpTo(az.dataset.az); return; }
   const rt = e.target.closest('[data-retry]'); if (rt) { const s = S.servers.find(x => x.clientIdentifier === rt.dataset.retry); delete S.conn[rt.dataset.retry]; return s && connectBox(s); }
   const ms = e.target.closest('[data-manual-save]'); if (ms) {
     const sid = ms.dataset.manualSave; const v = $(`[data-manual-for="${CSS.escape(sid)}"]`).value.trim().replace(/\/+$/, '');

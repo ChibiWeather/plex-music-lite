@@ -396,3 +396,11 @@ input[type=range]{accent-color:var(--accent)}
 .home-menu .hhint + .hgo{margin-left:12px}
 .home-menu .hhint:empty{display:none}
 .home-menu .hhint:empty + .hgo{margin-left:auto}
+
+/* sticky A–Z jump bar */
+.azbar{position:sticky;top:0;z-index:4;display:flex;justify-content:space-between;gap:0;margin:0 -6px 8px;padding:6px 4px calc(6px);
+  padding-top:calc(6px + env(safe-area-inset-top));background:var(--bg);border-bottom:1px solid var(--line);font-family:var(--round)}
+.azbar button{flex:1 1 0;min-width:0;padding:6px 0;font-size:13px;font-weight:700;color:var(--accent);border-radius:6px;line-height:1}
+.azbar button:hover{background:var(--panel)}
+.azbar button.off{color:#d6bf9b;cursor:default}
+@media (max-width:420px){.azbar button{font-size:11px;padding:7px 0}}
