@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#5a3520">
 <title>Chibimonk</title>
+<script>try{var k=JSON.parse(localStorage.getItem("pml.skin"));if(k)document.documentElement.dataset.skin=k}catch(e){}</script>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -12,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Chibimonk">
-<link rel="stylesheet" href="style.css?v=0.9.9">
+<link rel="stylesheet" href="style.css?v=1.0.0">
 </head>
 <body>
 <div id="app">
@@ -21,7 +22,7 @@
     <a href="#/home" data-tab="home"><span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg></span><span>Home</span></a>
     <a href="#/search" data-tab="search"><span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg></span><span>Search</span></a>
     <a href="#/now" data-tab="now"><span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></span><span>Playing</span></a>
-    <a href="#/settings" data-tab="settings"><span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="1.8" fill="currentColor"/><circle cx="15" cy="12" r="1.8" fill="currentColor"/><circle cx="7" cy="18" r="1.8" fill="currentColor"/></svg></span><span>Libraries</span></a>
+    <a href="#/settings" data-tab="settings"><span class="ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="1.8" fill="currentColor"/><circle cx="15" cy="12" r="1.8" fill="currentColor"/><circle cx="7" cy="18" r="1.8" fill="currentColor"/></svg></span><span>Settings</span></a>
   </nav>
   <main id="main"></main>
   <section id="queue" hidden>
@@ -49,6 +50,6 @@
     <input id="vol" type="range" min="0" max="100" value="100" aria-label="Volume" title="Volume" hidden>
   </footer>
 </div>
-<script src="app.js?v=0.9.9"></script>
+<script src="app.js?v=1.0.0"></script>
 </body>
 </html>

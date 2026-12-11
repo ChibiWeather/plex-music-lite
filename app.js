@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '0.9.9';
+const APP = 'Chibimonk', VER = '1.0.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -17,6 +17,44 @@ const store = {
   del(k) { localStorage.removeItem('pml.' + k); },
 };
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
+
+/* ---------- skins ---------- */
+const SKINS = {
+  woodland: { name: 'Woodland', hello: 'what are we listening to?', bg: '#f7ead3', fg: '#5a3520', ac: '#d9822b', bar: '#5a3520', font: 'ui-rounded,system-ui,sans-serif', sample: 'Aa ♪' },
+  matrix:   { name: 'Matrix', hello: '> signal found. pick a track', bg: '#000', fg: '#00ff41', ac: '#00ff41', bar: '#000000', font: 'ui-monospace,Menlo,monospace', sample: '01♪' },
+  medieval: { name: 'Medieval', hello: 'what tune shall the minstrels play?', bg: '#f1e4c3', fg: '#8e1b1b', ac: '#b0812a', bar: '#3a2312', font: 'Palatino,Georgia,serif', sample: 'Ꝥ ⚜' },
+};
+const skin = () => SKINS[store.get('skin')] ? store.get('skin') : 'woodland';
+function setSkin(k) {
+  if (!SKINS[k]) return; store.set('skin', k);
+  document.documentElement.dataset.skin = k;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = SKINS[k].bar;
+}
+setSkin(skin());
+// Matrix skin: faint falling characters behind the Home title (stops when you leave Home; off with "reduce motion")
+function startRain(cv) {
+  if (!cv || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ctx = cv.getContext('2d'), chars = 'アイウエオカキクケコサシスセソ0123456789ABCDEF♪'.split('');
+  const fs = 14; let w, h, cols, drops, last = 0;
+  const size = () => { w = cv.width = cv.offsetWidth; h = cv.height = cv.offsetHeight; cols = Math.ceil(w / fs); drops = Array.from({ length: cols }, () => Math.random() * -20); };
+  size();
+  const frame = ts => {
+    if (!cv.isConnected) return;
+    if (ts - last > 70) {
+      last = ts;
+      if (cv.offsetWidth !== w) size();
+      ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(0, 0, w, h);
+      ctx.font = fs + 'px ui-monospace,Menlo,monospace';
+      drops.forEach((y, i) => {
+        ctx.fillStyle = Math.random() < .08 ? '#c8ffd8' : '#00ff41';
+        ctx.fillText(chars[Math.random() * chars.length | 0], i * fs, y * fs);
+        drops[i] = y * fs > h && Math.random() > .96 ? 0 : y + 1;
+      });
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
 
 let clientId = store.get('clientId');
 if (!clientId) { clientId = uuid(); store.set('clientId', clientId); }
@@ -199,6 +237,7 @@ async function pms(serverId, path, params = {}) {
 const tag = (serverId, items) => (items || []).map(m => ({ ...m, _s: serverId }));
 
 function img(m, thumb, size = 300) {
+  if (m && m._cover) return m._cover;              // downloaded / device files keep their own cover
   const c = S.conn[m._s]; if (!c || !thumb) return '';
   return `${c.uri}/photo/:/transcode?${qs({ width: size, height: size, minSize: 1, upscale: 1, url: thumb, 'X-Plex-Token': c.token })}`;
 }
@@ -412,21 +451,24 @@ function listView({ title, data, kind, sorts }) {
 
 const views = {
   async home() {
+    if (isOffline()) return views.downloads();
     const t = player.current();
     const shelves = shelfLibs();
     if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}><span class="hname">${name}</span><span class="muted hhint">${hint}</span><span class="hgo">›</span></a>`;
     main().innerHTML = `<div class="home">
-      <div class="hometitle"><div class="ht-name">Chibimonk</div><div class="ht-sub">what are we listening to? <span class="cursor">▍</span></div></div>
+      <div class="hometitle">${skin() === 'matrix' ? '<canvas class="rain"></canvas>' : ''}<div class="ht-name">Chibimonk</div><div class="ht-sub">${esc(SKINS[skin()].hello)} <span class="cursor">▍</span></div></div>
       <div class="home-menu">
         ${row('', 'shuffle', 'shuffle all', 'everything, mixed', 'shuffleEverything')}
         ${row('#/artists', 'artists', 'artists', '')}
         ${row('#/stations', 'stations', 'playlists', '')}
         ${row('#/songs', 'songs', 'songs', '')}
         ${shelves.map((l, i) => row(`#/shelf/${i}`, shelfIcon(l.title), esc(l.title.toLowerCase()), '')).join('')}
+        <a href="#/downloads"><span class="hname">downloads</span><span class="muted hhint" id="dlhint">${offline.count() ? offline.count() + ' songs' : 'save music for offline'}</span><span class="hgo">›</span></a>
         ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
       </div>
       </div>`;
+    if (skin() === 'matrix') startRain($('.rain'));
   },
   async songs() {
     main().innerHTML = `${pageHead('songs', 'Songs')}<div class="toolbar"><input class="field grow" id="sfilter" type="search" placeholder="filter songs…" value="${esc(S.cache.songQ || '')}"></div>
@@ -501,7 +543,7 @@ const views = {
   },
   async now() {
     const t = player.current();
-    if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br><a class="btn" href="#/stations">Pick a station</a></div>`; return; }
+    if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br>${isOffline() ? '<a class="btn" href="#/home">Play downloads</a>' : '<a class="btn" href="#/stations">Pick a station</a>'}</div>`; return; }
     const art = img(t, t.parentThumb || t.thumb, 900) || 'art/radio.webp';
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
     main().innerHTML = `<div class="now">
@@ -553,11 +595,11 @@ const views = {
     loading();
     const [meta, kids] = await Promise.all([pms(sid, `/library/metadata/${rk}`), pms(sid, `/library/metadata/${rk}/children`)]);
     const a = tag(sid, meta.Metadata)[0] || {}; const albums = tag(sid, kids.Metadata).sort((x, y) => (y.year || 0) - (x.year || 0));
+    const leaves = async () => tag(sid, (await pms(sid, `/library/metadata/${rk}/allLeaves`)).Metadata);
     main().innerHTML = `${back()}<div class="hero"><img class="munkhero" src="art/vinyl.webp" alt="">
       <div class="meta"><div class="muted">Artist</div><h1>${esc(a.title)}</h1><div class="muted">${albums.length} albums</div>
-      <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">⤮ Shuffle</button></div></div></div>
+      <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">⤮ Shuffle</button>${dlButton(`artist|${sid}|${rk}`, { kind: 'artist', title: a.title || 'Artist', sub: 'artist' }, () => leaves())}</div></div></div>
       <h2>Albums</h2><div class="grid">${albums.map(m => card(m, 'album')).join('') || '<div class="empty">No albums.</div>'}</div>`;
-    const leaves = async () => tag(sid, (await pms(sid, `/library/metadata/${rk}/allLeaves`)).Metadata);
     main().dataset.ctx = '';
     actions.playArtist = async () => player.play(await leaves(), 0);
     actions.shuffleArtist = async () => player.play(await leaves(), 0, true);
@@ -571,8 +613,8 @@ const views = {
       <div class="meta"><div class="muted">Album</div><h1>${esc(a.title)}</h1>
       <div><a href="#/artist/${esc(sid)}/${esc(a.parentRatingKey)}"><b>${esc(a.parentTitle)}</b></a>
       <span class="muted">${a.year ? ' · ' + a.year : ''} · ${tracks.length} songs · ${Math.round(total / 60000)} min</span></div>
-      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
-      ${trackRows(tracks, { showArtist: tracks.some(t => t.originalTitle) })}`;
+      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button>${dlButton(`album|${sid}|${rk}`, { kind: 'album', title: a.title || 'Album', sub: a.parentTitle || 'album' }, () => tracks)}</div></div></div>
+      <div class="dlstatus"></div>${trackRows(tracks, { showArtist: tracks.some(t => t.originalTitle) })}`;
     setList(tracks);
   },
   async playlists() {
@@ -590,8 +632,8 @@ const views = {
     const p = tag(sid, meta.Metadata)[0] || {}; const tracks = tag(sid, items.Metadata);
     main().innerHTML = `${back()}<div class="hero"><img src="${esc(img(p, p.composite || p.thumb, 400))}" alt="">
       <div class="meta"><div class="muted">Playlist</div><h1>${esc(p.title)}</h1><div class="muted">${tracks.length} songs</div>
-      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
-      ${trackRows(tracks, { withArt: true })}`;
+      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button>${dlButton(`playlist|${sid}|${rk}`, { kind: 'playlist', title: p.title || 'Playlist', sub: 'playlist' }, () => tracks)}</div></div></div>
+      <div class="dlstatus"></div>${trackRows(tracks, { withArt: true })}`;
     setList(tracks);
   },
   async search() {
@@ -600,10 +642,99 @@ const views = {
     let timer; const run = () => { clearTimeout(timer); timer = setTimeout(() => doSearch($('#q').value.trim()), 300); };
     $('#q').oninput = run; $('#q').focus(); if (q) doSearch(q);
   },
+  /* downloads page; also the home screen while offline */
+  async downloads() {
+    await offline.ready();
+    const off = isOffline(), n = offline.count(), sets = offline.sets();
+    let space = '';
+    try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); if (e.quota) space = `about ${fmtBytes(Math.max(0, e.quota - e.usage))} free for this app`; } } catch {}
+    const setRow = s => { const st = offline.setStatus(s.id);
+      return `<li data-go="#/dlset/${encodeURIComponent(s.id)}"><div class="ellipsis grow1"><div class="ellipsis"><b>${esc(s.title)}</b></div>
+        <div class="muted ellipsis" style="font-size:13px">${esc(s.sub || s.kind)} · ${st.have}${st.total !== st.have ? '/' + st.total : ''} song${st.total === 1 ? '' : 's'}</div></div>
+        <button class="rm" data-rmset="${esc(s.id)}" aria-label="Remove">✕</button></li>`; };
+    main().innerHTML = `${off ? `<div class="hometitle"><div class="ht-name">Chibimonk</div><div class="ht-sub">${navigator.onLine === false ? 'no signal' : 'offline mode'} · playing what's on this device</div></div>`
+      : `${back()}${pageHead('songs', 'Downloads')}`}
+      <div class="switchrow" data-act="toggleOffline"><div><b>Offline mode</b><div class="muted" style="font-size:13px">${navigator.onLine === false ? 'No connection right now, so only downloads play.' : 'Only play music saved on this device (saves data).'}</div></div>
+        <span class="switch${off ? ' on' : ''}" role="switch" aria-checked="${off}"></span></div>
+      <div class="dlstatus">${esc(dlStatusText())}</div>
+      <div class="home-menu">
+        ${n ? `<a href="#" data-act="shuffleDownloads"><span class="hname">shuffle downloads</span><span class="muted hhint">${n} songs</span><span class="hgo">›</span></a>
+        <a href="#/dlsongs"><span class="hname">songs</span><span class="muted hhint"></span><span class="hgo">›</span></a>` : ''}
+        ${off ? '' : `<a href="#/dlall"><span class="hname">download everything</span><span class="muted hhint">whole music library</span><span class="hgo">›</span></a>`}
+        <a href="#" data-act="pickFiles"><span class="hname">add files from this device</span><span class="muted hhint">mp3, m4a, flac…</span><span class="hgo">›</span></a>
+      </div>
+      <input type="file" id="filePick" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus,.aiff" multiple hidden>
+      ${sets.length ? `<h2>saved</h2><ul class="rows dlsets">${sets.map(setRow).join('')}</ul>` : `<p class="muted" style="margin-top:18px">${off ? 'Nothing is downloaded yet. Connect to the internet, then tap ⬇ Download on an album, playlist or artist.' : 'Tap ⬇ Download on any album, playlist or artist page, or download everything. Downloaded songs play with no signal.'}</p>`}
+      <div class="toolbar" style="margin-top:18px">
+        <label class="muted" style="font-size:14px">Download quality <select class="field" id="dlq">
+          <option value="original" ${store.get('dlQuality', 'original') === 'original' ? 'selected' : ''}>original files</option>
+          <option value="small" ${store.get('dlQuality', 'original') === 'small' ? 'selected' : ''}>smaller MP3 copies</option></select></label>
+      </div>
+      <p class="muted mono" style="font-size:13px">${fmtBytes(offline.totalBytes())} used${space ? ' · ' + space : ''}${n ? ` · <button class="linkish" data-act="removeAllDownloads">remove all downloads</button>` : ''}</p>`;
+    $('#dlq').onchange = e => store.set('dlQuality', e.target.value);
+    $('#filePick').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      const st = $('.dlstatus');
+      try { const added = await offline.importFiles(files, (i, of, name) => { if (st) st.textContent = `Adding ${i} of ${of}: ${name}`; });
+        if (location.hash.startsWith('#/downloads') || location.hash === '#/home') { await route(); const s2 = $('.dlstatus'); if (s2) s2.textContent = `Added ${added} song${added === 1 ? '' : 's'}.`; } }
+      catch (err) { if (st) st.textContent = /quota/i.test(err.name + err.message) ? 'Not enough room on this device.' : `Couldn't add files: ${err.message}`; }
+    };
+  },
+  async dlset(id) {
+    await offline.ready();
+    const s = offline.set(id); if (!s) { location.hash = '#/downloads'; return; }
+    const tracks = offline.setTracks(id);
+    const cover = tracks.find(t => t._cover);
+    main().innerHTML = `${back()}<div class="hero">${cover ? `<img src="${esc(cover._cover)}" alt="">` : `<img class="munkhero" src="art/radio.webp" alt="">`}
+      <div class="meta"><div class="muted">Downloaded</div><h1>${esc(s.title)}</h1><div class="muted">${esc(s.sub || '')} · ${tracks.length} songs</div>
+      <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
+      <div class="dlstatus"></div>${trackRows(tracks, { withArt: true })}`;
+    setList(tracks);
+  },
+  async dlsongs() {
+    await offline.ready();
+    const all = offline.tracks().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    main().innerHTML = `${back()}${pageHead('songs', 'Downloaded songs', `${all.length} songs`)}<div class="toolbar"><input class="field grow" id="dsf" type="search" placeholder="filter…"></div>${azBar()}<div id="dslist"></div>`;
+    const draw = () => { const q = $('#dsf').value.trim().toLowerCase();
+      const list = all.filter(t => !q || [t.title, t.grandparentTitle, t.originalTitle, t.parentTitle].join(' ').toLowerCase().includes(q));
+      $('#dslist').innerHTML = trackRows(list, { withArt: true }); setList(list);
+      $('#dslist').querySelectorAll('.tracks li').forEach((li, j) => { li.dataset.azkey = list[j].titleSort || list[j].title; });
+      syncBar(markLetters($('#dslist'))); };
+    $('#dsf').oninput = draw; draw();
+  },
+  // "download everything": counts the music libraries first and shows how much room it needs
+  async dlall() {
+    loading('Counting your music…');
+    const libs = musicLibs(); const tracks = []; const errs = [];
+    await Promise.all(libs.map(async l => {
+      try { for (let start = 0; ; start += 1000) {
+        const got = tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`, { type: 10, 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': 1000 })).Metadata);
+        tracks.push(...got); if (got.length < 1000) break; } } catch (e) { errs.push(`${l.title}: ${e.message}`); }
+    }));
+    await offline.ready();
+    const todo = tracks.filter(t => !offline.has(t));
+    const size = todo.reduce((n, t) => n + ((t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0] && t.Media[0].Part[0].size) || 0), 0);
+    const mins = todo.reduce((n, t) => n + (t.duration || 0), 0) / 60000;
+    let free = 0; try { const e = await navigator.storage.estimate(); free = Math.max(0, (e.quota || 0) - (e.usage || 0)); } catch {}
+    const small = store.get('dlQuality', 'original') === 'small';
+    const need = small ? mins * 60 * 320000 / 8 : size;   // smaller copies: at most ~320 kbps MP3
+    main().innerHTML = `${back()}${pageHead('songs', 'Download everything')}${errBox(errs)}
+      <div class="notice"><p><b>${todo.length} songs</b> to download${tracks.length !== todo.length ? ` (${tracks.length - todo.length} already saved)` : ''}.</p>
+      <p>Needs about <b>${fmtBytes(need)}</b>${small ? ' as smaller MP3 copies (often less)' : ' as original files'}.${free ? ` This app has about <b>${fmtBytes(free)}</b> of room on this device.` : ''}</p>
+      ${free && need > free ? `<p class="err">That's more than there's room for. Downloads stop when the space runs out${small ? '' : '; smaller MP3 copies take much less room'}.</p>` : ''}
+      <p class="muted" style="font-size:13px">Keep the app open while it downloads: iPhone and iPad pause web downloads in the background. It picks up where it left off next time you open the app.</p>
+      <div class="toolbar"><button class="btn" id="goAll" ${todo.length ? '' : 'disabled'}>⬇ Download ${todo.length} songs</button>
+      ${small ? '' : '<button class="btn ghost" id="goSmall">Use smaller copies</button>'}</div></div>`;
+    $('#goAll').onclick = async () => { $('#goAll').disabled = true; await offline.add({ id: 'all', kind: 'library', title: 'Everything', sub: 'whole music library' }, todo.concat(tracks.filter(t => offline.has(t)))); location.hash = '#/downloads'; };
+    if ($('#goSmall')) $('#goSmall').onclick = () => { store.set('dlQuality', 'small'); views.dlall(); };
+  },
   async settings() {
     loading('Finding your Plex servers…');
     let servers; try { servers = await loadServers(true); } catch (e) { if (e.status === 401) return signOut(); throw e; }
-    main().innerHTML = `<h1>Servers &amp; libraries</h1>
+    main().innerHTML = `<h1>Settings</h1>
+      <h2>skin</h2><div class="skins">${Object.entries(SKINS).map(([k, v]) => `<button class="skin${skin() === k ? ' on' : ''}" data-pickskin="${k}">
+        <span class="sw" style="background:${v.bg};color:${v.fg};border-color:${v.ac};font-family:${v.font}">${v.sample}</span><span>${esc(v.name)}</span></button>`).join('')}</div>
+      <h2>servers &amp; libraries</h2>
       <p class="muted">Changes apply right away. Only libraries named "Music" are mixed into music; everything else gets its own spot on home.</p>
       <div id="srvList">${servers.map(s => `<div class="server" data-sid="${esc(s.clientIdentifier)}">
         <h3>${esc(s.name)} ${s.owned ? '' : '<span class="muted" style="font-weight:400">(shared with you)</span>'}</h3>
@@ -660,6 +791,12 @@ function connectBox(s) {
 async function doSearch(q) {
   S.cache.lastQuery = q; const out = $('#results'); if (!out) return;
   if (!q) { out.innerHTML = ''; return; }
+  if (isOffline()) {                             // no signal: search what's downloaded
+    await offline.ready(); const ql = q.toLowerCase();
+    const tracks = offline.tracks().filter(t => [t.title, t.grandparentTitle, t.originalTitle, t.parentTitle].join(' ').toLowerCase().includes(ql)).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+    out.innerHTML = `<p class="muted" style="font-size:13px">Offline: searching downloads only.</p>` + (tracks.length ? trackRows(tracks, { withArt: true }) : '<div class="empty">No downloaded songs match.</div>');
+    return setList(tracks);
+  }
   out.innerHTML = '<div class="spinner">Searching…</div>';
   const { items: hubs, errs } = await eachLib(async l =>
     ((await pms(l.serverId, '/hubs/search', { query: q, sectionId: l.key, limit: 30 })).Hub || [])
@@ -683,6 +820,263 @@ function setList(tracks) {
   actions.shuffleAll = () => player.play(screenList, 0, true);
 }
 
+
+/* ---------- downloads: music saved on this device (IndexedDB), offline mode, files from the device ---------- */
+const fmtBytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(0, Math.round((n || 0) / 1e3)) + ' KB';
+const isOffline = () => store.get('offlineMode', false) || navigator.onLine === false;
+const offline = (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('chibimonk', 1);
+    r.onupgradeneeded = () => { const d = r.result; ['tracks', 'sets', 'covers', 'queue'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); }); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (name, mode, fn) => { const d = await db(); return new Promise((res, rej) => {
+    const t = d.transaction(name, mode); let out; const req = fn(t.objectStore(name));
+    if (req) req.onsuccess = () => { out = req.result; };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('aborted')); }); };
+  const get = (n, id) => tx(n, 'readonly', s => s.get(id));
+  const put = (n, v) => tx(n, 'readwrite', s => s.put(v));
+  const del = (n, id) => tx(n, 'readwrite', s => s.delete(id));
+  const all = n => tx(n, 'readonly', s => s.getAll());
+  const clear = n => tx(n, 'readwrite', s => s.clear());
+
+  const idx = new Map();        // track id -> { meta, bytes, coverKey }
+  const covers = new Map();     // cover key -> object URL
+  let sets = [];                // [{ id, kind, title, sub, ids, at }]
+  let q = [];                   // download queue [{ id, meta }]
+  let running = false, current = null, curBytes = 0, doneCount = 0, failed = 0, note = '';
+  const keyOf = t => `${t._s}|${t.ratingKey}`;
+  const slim = t => ({ _s: t._s, ratingKey: t.ratingKey, title: t.title, titleSort: t.titleSort, grandparentTitle: t.grandparentTitle,
+    originalTitle: t.originalTitle, parentTitle: t.parentTitle, parentRatingKey: t.parentRatingKey, parentYear: t.parentYear,
+    index: t.index, parentIndex: t.parentIndex, duration: t.duration, parentThumb: t.parentThumb, thumb: t.thumb, Media: t.Media });
+  const view = id => { const r = idx.get(id); return r ? { ...r.meta, _cover: covers.get(r.coverKey) || '' } : null; };
+
+  let ready = (async () => {
+    try {
+      for (const c of await all('covers')) if (c.blob) covers.set(c.id, URL.createObjectURL(c.blob));
+      for (const r of await all('tracks')) idx.set(r.id, { meta: r.meta, bytes: r.bytes, coverKey: r.coverKey });
+      sets = await all('sets');
+      q = (await all('queue')).sort((a, b) => a.at - b.at);
+    } catch (e) { note = 'Downloads are not available in this browser (' + e.message + ').'; }
+    changed();
+    if (q.length) run();
+  })();
+
+  // views listen for this to refresh their download buttons and progress line
+  let tick = 0;
+  function changed() { if (tick) return; tick = requestAnimationFrame(() => { tick = 0; document.dispatchEvent(new Event('offline-change')); }); }
+
+  const totalBytes = () => { let n = 0; for (const r of idx.values()) n += r.bytes || 0; return n; };
+  const setStatus = id => {
+    const s = sets.find(x => x.id === id); if (!s) return { state: 'none' };
+    const have = s.ids.filter(i => idx.has(i)).length;
+    return { state: have === s.ids.length ? 'done' : 'partial', have, total: s.ids.length };
+  };
+
+  async function saveCover(t) {
+    const thumb = t.parentThumb || t.thumb; if (!thumb) return null;
+    const key = `${t._s}|${thumb}`; if (covers.has(key)) return key;
+    try {
+      const r = await withTimeout(fetch(img(t, thumb, 600)), 20000); if (!r.ok) return null;
+      const blob = await r.blob(); await put('covers', { id: key, blob }); covers.set(key, URL.createObjectURL(blob)); return key;
+    } catch { return null; }
+  }
+  async function saveTrack(t) {
+    await withTimeout(connect(t._s), 20000);
+    const small = store.get('dlQuality', 'original') === 'small';
+    const tc = small || player.needsTranscode(t);
+    const ctl = new AbortController(); let idle = setTimeout(() => ctl.abort(), 45000);
+    const r = await fetch(player.streamUrl(t, tc), { signal: ctl.signal });
+    if (!r.ok) { clearTimeout(idle); throw new Error('HTTP ' + r.status); }
+    const reader = r.body.getReader(), chunks = []; curBytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read(); if (done) break;
+      chunks.push(value); curBytes += value.length; changed();
+      clearTimeout(idle); idle = setTimeout(() => ctl.abort(), 45000);
+    }
+    clearTimeout(idle);
+    const m = t.Media && t.Media[0];
+    const type = tc ? 'audio/mpeg' : (player.mimeOf(m && m.container) || r.headers.get('content-type') || 'audio/mpeg');
+    const audio = new Blob(chunks, { type });
+    const coverKey = await saveCover(t);
+    const id = keyOf(t), meta = slim(t);
+    await put('tracks', { id, meta, audio, coverKey, bytes: audio.size, at: Date.now() });
+    idx.set(id, { meta, bytes: audio.size, coverKey });
+  }
+
+  async function run() {
+    if (running) return; running = true; note = '';
+    try {
+      while (q.length && navigator.onLine !== false) {
+        const job = q[0]; current = job; changed();
+        if (!idx.has(job.id)) {
+          try { await saveTrack(job.meta); }
+          catch (e) {
+            if (e && (e.name === 'QuotaExceededError' || /quota|space/i.test(e.message || ''))) {
+              note = 'This device ran out of room for downloads. Remove some, or switch to smaller copies, then tap resume.'; break;
+            }
+            job.tries = (job.tries || 0) + 1;
+            if (job.tries < 3) { q.push(q.shift()); await new Promise(r => setTimeout(r, 3000)); continue; }
+            failed++;
+          }
+        }
+        q.shift(); doneCount++; del('queue', job.id).catch(() => {}); changed();
+      }
+    } finally { running = false; current = null; curBytes = 0; if (!q.length) { doneCount = 0; } changed(); }
+  }
+
+  let askedPersist = false;
+  async function add(info, tracks) {
+    await ready;
+    if (!askedPersist && navigator.storage && navigator.storage.persist) { askedPersist = true; navigator.storage.persist().catch(() => {}); }
+    tracks = tracks.filter(t => t && t.ratingKey);
+    const ids = tracks.map(keyOf);
+    const old = sets.find(s => s.id === info.id);
+    const set = { ...info, ids: [...new Set([...(old ? old.ids : []), ...ids])], at: old ? old.at : Date.now() };
+    sets = sets.filter(s => s.id !== info.id).concat(set); await put('sets', set);
+    const queued = new Set(q.map(j => j.id)), now = Date.now(), jobs = [];
+    tracks.forEach((t, i) => { const id = ids[i]; if (!idx.has(id) && !queued.has(id)) { queued.add(id); jobs.push({ id, meta: slim(t), at: now + i }); } });
+    q.push(...jobs);
+    await tx('queue', 'readwrite', s => { jobs.forEach(j => s.put(j)); });
+    changed(); run();
+  }
+  // removes a download set and every song no other set still uses
+  async function removeSet(id) {
+    await ready;
+    sets = sets.filter(s => s.id !== id); await del('sets', id);
+    const keep = new Set(sets.flatMap(s => s.ids));
+    const gone = [...idx.keys()].filter(k => !keep.has(k));
+    const qGone = q.filter(j => !keep.has(j.id)); q = q.filter(j => keep.has(j.id));
+    await tx('tracks', 'readwrite', s => { gone.forEach(k => s.delete(k)); });
+    await tx('queue', 'readwrite', s => { qGone.forEach(j => s.delete(j.id)); });
+    gone.forEach(k => idx.delete(k));
+    const usedCovers = new Set([...idx.values()].map(r => r.coverKey));
+    for (const [k, u] of covers) if (!usedCovers.has(k)) { URL.revokeObjectURL(u); covers.delete(k); del('covers', k).catch(() => {}); }
+    changed();
+  }
+  async function removeAll() {
+    await ready; q = []; sets = []; idx.clear();
+    for (const u of covers.values()) URL.revokeObjectURL(u); covers.clear();
+    await Promise.all(['tracks', 'sets', 'covers', 'queue'].map(clear)); changed();
+  }
+  let lastUrl = null;
+  async function audioUrl(t) {
+    const r = await get('tracks', keyOf(t)); if (!r || !r.audio) return null;
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    return (lastUrl = URL.createObjectURL(r.audio));
+  }
+
+  /* files picked from the device (Files app on iPhone/iPad, any folder on a computer) */
+  const ascii = u => String.fromCharCode(...u);
+  function decodeText(d) {
+    const enc = d[0]; let b = d.subarray(1); let s;
+    try {
+      if (enc === 0) s = new TextDecoder('iso-8859-1').decode(b);
+      else if (enc === 1) s = new TextDecoder(b[0] === 0xfe && b[1] === 0xff ? 'utf-16be' : 'utf-16le').decode(b[0] === 0xfe || b[0] === 0xff ? b.subarray(2) : b);
+      else if (enc === 2) s = new TextDecoder('utf-16be').decode(b);
+      else s = new TextDecoder('utf-8').decode(b);
+    } catch { s = ''; }
+    return s.replace(/\0+$/, '').split('\0')[0].trim();
+  }
+  // Reads title/artist/album/track/cover from an MP3's ID3v2 tag (other files use the file name)
+  async function readTags(file) {
+    const h = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+    if (h[0] !== 0x49 || h[1] !== 0x44 || h[2] !== 0x33 || h[3] < 3) return {};
+    const ver = h[3], syn = (a, i) => (a[i] << 21) | (a[i + 1] << 14) | (a[i + 2] << 7) | a[i + 3], be = (a, i) => ((a[i] << 24) | (a[i + 1] << 16) | (a[i + 2] << 8) | a[i + 3]) >>> 0;
+    const b = new Uint8Array(await file.slice(10, 10 + syn(h, 6)).arrayBuffer());
+    const out = {}; let p = 0;
+    if (h[5] & 0x40) p = ver === 4 ? syn(b, 0) : be(b, 0) + 4;
+    while (p + 10 <= b.length) {
+      const id = ascii(b.subarray(p, p + 4)); if (!/^[A-Z0-9]{4}$/.test(id)) break;
+      const size = ver === 4 ? syn(b, p + 4) : be(b, p + 4);
+      const d = b.subarray(p + 10, p + 10 + size); p += 10 + size;
+      if (!size) continue;
+      if (id === 'TIT2') out.title = decodeText(d);
+      else if (id === 'TPE1') out.artist = decodeText(d);
+      else if (id === 'TALB') out.album = decodeText(d);
+      else if (id === 'TRCK') out.track = parseInt(decodeText(d), 10) || undefined;
+      else if (id === 'APIC' && !out.cover) {
+        const enc = d[0]; let i = d.indexOf(0, 1); const mime = ascii(d.subarray(1, i)) || 'image/jpeg'; i += 2;
+        if (enc === 1 || enc === 2) { while (i + 1 < d.length && !(d[i] === 0 && d[i + 1] === 0)) i += 2; i += 2; } else { while (i < d.length && d[i] !== 0) i++; i++; }
+        if (i < d.length) out.cover = new Blob([d.slice(i)], { type: mime.includes('/') ? mime : 'image/' + mime.toLowerCase() });
+      }
+    }
+    return out;
+  }
+  const durationOf = blob => new Promise(res => {
+    const a = new Audio(), u = URL.createObjectURL(blob); let t;
+    const end = v => { clearTimeout(t); URL.revokeObjectURL(u); res(v); };
+    a.preload = 'metadata'; a.onloadedmetadata = () => end(isFinite(a.duration) ? Math.round(a.duration * 1000) : 0); a.onerror = () => end(0);
+    t = setTimeout(() => end(0), 5000); a.src = u;
+  });
+  const EXT_MIME = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/mp4', mp4: 'audio/mp4', flac: 'audio/flac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', aif: 'audio/aiff', aiff: 'audio/aiff' };
+  async function importFiles(files, onProgress = () => {}) {
+    await ready;
+    const ids = []; let n = 0;
+    for (const f of files) {
+      onProgress(++n, files.length, f.name);
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (!(f.type || '').startsWith('audio/') && !EXT_MIME[ext]) continue;
+      const tags = await readTags(f).catch(() => ({}));
+      let title = tags.title, artist = tags.artist;
+      const base = f.name.replace(/\.[^.]+$/, '');
+      if (!title) { const parts = base.split(' - '); if (parts.length > 1) { artist = artist || parts[0].trim(); title = parts.slice(1).join(' - ').trim(); } else title = base; }
+      const rk = uuid(), id = 'local|' + rk;
+      const audio = f.slice(0, f.size, f.type || EXT_MIME[ext] || 'audio/mpeg');
+      let coverKey = null;
+      if (tags.cover) { coverKey = 'local|' + (tags.album || rk); if (!covers.has(coverKey)) { await put('covers', { id: coverKey, blob: tags.cover }); covers.set(coverKey, URL.createObjectURL(tags.cover)); } }
+      const meta = { _s: 'local', ratingKey: rk, title, grandparentTitle: artist || '', parentTitle: tags.album || '', index: tags.track, duration: await durationOf(audio) };
+      await put('tracks', { id, meta, audio, coverKey, bytes: f.size, at: Date.now() });
+      idx.set(id, { meta, bytes: f.size, coverKey }); ids.push(id);
+    }
+    if (ids.length) {
+      const old = sets.find(s => s.id === 'local');
+      const set = { id: 'local', kind: 'local', title: 'From this device', sub: 'files you added', ids: [...(old ? old.ids : []), ...ids], at: old ? old.at : Date.now() };
+      sets = sets.filter(s => s.id !== 'local').concat(set); await put('sets', set);
+    }
+    changed(); return ids.length;
+  }
+
+  return {
+    ready: () => ready, has: t => !!t && idx.has(keyOf(t)), count: () => idx.size, totalBytes, view,
+    tracks: () => [...idx.keys()].map(view), sets: () => sets.slice().sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })),
+    set: id => sets.find(s => s.id === id), setTracks: id => { const s = sets.find(x => x.id === id); return s ? s.ids.map(view).filter(Boolean) : []; },
+    setStatus, add, removeSet, removeAll, audioUrl, importFiles, run,
+    progress: () => ({ running, left: q.length, done: doneCount, failed, current: current && current.meta, curBytes, note }),
+  };
+})();
+
+/* the download button on album / playlist / artist pages */
+const dlCtx = {};
+function dlLabel(id) {
+  const st = offline.setStatus(id);
+  if (st.state === 'done') return '✓ Downloaded';
+  if (st.state === 'partial') return `⬇ ${st.have}/${st.total}`;
+  return '⬇ Download';
+}
+const dlButton = (id, info, getTracks) => { dlCtx[id] = { info: { id, ...info }, getTracks }; return `<button class="btn ghost dlbtn" data-dl="${esc(id)}">${dlLabel(id)}</button>`; };
+async function onDownloadTap(b) {
+  const id = b.dataset.dl, ctx = dlCtx[id]; if (!ctx) return;
+  if (offline.setStatus(id).state === 'done') {
+    if (!b.dataset.confirm) { b.dataset.confirm = 1; b.textContent = 'Tap again to remove'; setTimeout(() => { delete b.dataset.confirm; b.textContent = dlLabel(id); }, 3000); return; }
+    delete b.dataset.confirm; return offline.removeSet(id);
+  }
+  b.textContent = 'Starting…';
+  try { await offline.add(ctx.info, await ctx.getTracks()); } catch (e) { b.textContent = 'Failed: ' + e.message; }
+}
+function dlStatusText() {
+  const p = offline.progress();
+  if (p.note) return p.note;
+  if (!p.left) return p.failed ? `${p.failed} songs couldn't be downloaded.` : '';
+  if (navigator.onLine === false) return `${p.left} songs waiting for a connection.`;
+  return `Downloading ${p.done + 1} of ${p.done + p.left}${p.current ? ': ' + p.current.title : ''}${p.curBytes ? ' · ' + fmtBytes(p.curBytes) : ''}`;
+}
+document.addEventListener('offline-change', () => {
+  document.querySelectorAll('[data-dl]').forEach(b => { if (!b.dataset.confirm) b.textContent = dlLabel(b.dataset.dl); });
+  document.querySelectorAll('.dlstatus').forEach(el => { el.textContent = dlStatusText(); });
+  const h = $('#dlhint'); if (h) h.textContent = offline.count() ? `${offline.count()} songs` : 'save music for offline';
+});
 
 /* ---------- chibi menu icons (original, drawn here) ---------- */
 const chibi = (body, size = 28) => `<svg class="chibi" viewBox="0 0 32 32" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -738,14 +1132,16 @@ async function route() {
   const [, name = '', ...args] = (location.hash || '').split('/');
   if (!name) { location.hash = S.selected.length ? '#/home' : '#/settings'; return; }
   if (!views[name]) { location.hash = '#/home'; return; }
-  if (!store.get('allLibs', []).length && name !== 'settings') {
+  const OFFLINE_OK = ['home', 'downloads', 'dlset', 'dlsongs', 'now', 'search', 'settings'];
+  if (isOffline() && !OFFLINE_OK.includes(name)) { location.hash = '#/home'; return; }
+  if (!isOffline() && !store.get('allLibs', []).length && name !== 'settings') {
     loading('Finding your libraries…');
     try { await refreshAllLibs(); } catch {}
   }
-  if (!S.selected.length && name !== 'settings') {
+  if (!S.selected.length && !isOffline() && !['settings', 'downloads', 'dlset', 'dlsongs', 'now'].includes(name)) {
     location.hash = '#/settings'; return;
   }
-  const tabFor = { artist: 'home', artists: 'home', album: 'home', playlist: 'home', stations: 'home', songs: 'home', shelf: 'home', albums: 'home' };
+  const tabFor = { artist: 'home', artists: 'home', album: 'home', playlist: 'home', stations: 'home', songs: 'home', shelf: 'home', albums: 'home', downloads: 'home', dlset: 'home', dlsongs: 'home', dlall: 'home' };
   document.body.classList.toggle('on-now', name === 'now');
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.tab === (tabFor[name] || name)));
   const key = location.hash;
@@ -756,7 +1152,7 @@ async function route() {
   } catch (e) {
     if (e.status === 401) return signOut();
     main().innerHTML = `<div class="notice"><h1>Something went wrong</h1><p class="err">${esc(e.message)}</p>
-      <button class="btn ghost" data-act="retry">Try again</button></div>`;
+      <div class="toolbar"><button class="btn ghost" data-act="retry">Try again</button>${offline.count() ? '<button class="btn ghost" data-act="toggleOffline">Play downloads (offline mode)</button>' : ''}</div></div>`;
   }
 }
 let lastHash = location.hash;
@@ -782,6 +1178,13 @@ const player = (() => {
     return !!mime && !audio.canPlayType(mime);
   }
   const savedFor = t => { const e = t && pre.get(keyOf(t)); return e && e.state === 'ready' ? e : null; };
+  const canStream = t => t && t._s !== 'local' && !isOffline();
+  // plays the downloaded copy of a song; returns false if there isn't one
+  async function playDownloaded(t, at = 0) {
+    if (!offline.has(t)) return false;
+    const u = await offline.audioUrl(t).catch(() => null); if (!u || cur() !== t) return !!u;
+    usingSaved = true; setSrc(u, at); return true;
+  }
   function upcoming() {                       // current song + the next AHEAD in play order (shuffle included)
     const out = []; for (let p = Math.max(pos, 0); p < order.length && out.length <= AHEAD; p++) { const t = queue[order[p]]; if (t) out.push(t); }
     return out;
@@ -797,8 +1200,8 @@ const player = (() => {
       for (;;) {
         const want = upcoming(); prune(want);
         const now = Date.now();
-        const t = want.find(x => { const e = pre.get(keyOf(x)); return !e || (e.state === 'failed' && e.retryAt < now && e.tries < 6); });
-        if (!t || savedBytes() > MAX_BYTES || navigator.onLine === false) break;
+        const t = want.find(x => { if (offline.has(x) || !canStream(x)) return false; const e = pre.get(keyOf(x)); return !e || (e.state === 'failed' && e.retryAt < now && e.tries < 6); });
+        if (!t || savedBytes() > MAX_BYTES || isOffline()) break;
         await download(t);
       }
     } finally { prefetching = false; }
@@ -840,7 +1243,9 @@ const player = (() => {
     const t = cur(); if (!t || retryTimer) return;
     clearTimeout(stallTimer);
     const at = base + (audio.currentTime || 0), saved = savedFor(t);
+    if (offline.has(t) && !usingSaved) { usingSaved = true; playDownloaded(t, at); return; }
     if (saved && !usingSaved) { usingSaved = true; return setSrc(saved.url, at); }
+    if (!canStream(t)) return skipToPlayable();
     retries++;
     // Long dead zone: if a later song is already on the device, play that rather than sit in silence
     if (retries > 2) { for (let p = pos + 1; p < order.length; p++) if (savedFor(queue[order[p]])) { pos = p; return load(); } }
@@ -877,16 +1282,23 @@ const player = (() => {
       order.unshift(start); pos = 0;
     } else pos = start;
   }
+  // offline and this song isn't downloaded: move on to the next one that is
+  function skipToPlayable() {
+    for (let p = pos + 1; p < order.length; p++) if (offline.has(queue[order[p]])) { pos = p; return load(); }
+    audio.pause(); audio.removeAttribute('src'); setStatusLine('Not downloaded, can\'t play offline'); ui(); setStatusLine('Not downloaded, can\'t play offline');
+  }
   async function load() {
     const t = cur(); if (!t) return;
     triedTranscode = false; retries = 0; clearTimeout(retryTimer); retryTimer = null; clearTimeout(stallTimer);
     const saved = savedFor(t);
-    if (saved) { usingSaved = true; setSrc(saved.url); }
+    if (offline.has(t)) { if (!(await playDownloaded(t)) && cur() === t) { if (canStream(t)) { usingSaved = false; triedTranscode = needsTranscode(t); try { await withTimeout(connect(t._s), 20000); setSrc(streamUrl(t, triedTranscode)); } catch { recover(); } } else return skipToPlayable(); } if (cur() !== t) return; }
+    else if (!canStream(t)) return skipToPlayable();
+    else if (saved) { usingSaved = true; setSrc(saved.url); }
     else {
       usingSaved = false;
       try { await withTimeout(connect(t._s), 20000); } catch {}
       if (cur() !== t) return;
-      if (S.conn[t._s]) { triedTranscode = needsTranscode(t); setSrc(streamUrl(t, triedTranscode)); }
+      if (S.conn[t._s]) { triedTranscode = needsTranscode(t); usingSaved = false; setSrc(streamUrl(t, triedTranscode)); }
       else { audio.removeAttribute('src'); recover(); }
     }
     prefetch();
@@ -918,11 +1330,12 @@ const player = (() => {
       const t = queue[qi]; if (p < pos) return '';
       return `<li class="${p === pos ? 'cur' : ''}" data-qpos="${p}"><div class="ellipsis"><div class="ellipsis">${esc(t.title)}</div>
         <div class="muted ellipsis" style="font-size:13px">${esc(t.originalTitle || t.grandparentTitle)}</div></div>
-        ${savedFor(t) ? '<span class="muted" title="Saved on this device" style="font-size:13px">✓ saved</span>' : ''}
+        ${offline.has(t) ? '<span class="muted" title="Downloaded" style="font-size:13px">⬇</span>' : savedFor(t) ? '<span class="muted" title="Saved on this device" style="font-size:13px">✓ saved</span>' : ''}
         ${p === pos ? '<span>▶</span>' : `<button data-qrm="${p}" title="Remove">✕</button>`}</li>`;
     }).join('') || '<li class="muted">Queue is empty.</li>';
   }
   function scrobble(t) {
+    if (t._s === 'local') return;
     const q = store.get('scrobbleQ', []); q.push({ s: t._s, k: t.ratingKey }); store.set('scrobbleQ', q.slice(-200));
     flushScrobbles();
   }
@@ -941,6 +1354,7 @@ const player = (() => {
   }
   const api = {
     current: cur,
+    needsTranscode, streamUrl, mimeOf: c => MIME[(c || '').toLowerCase()],
     play(tracks, start = 0, shuf = false, station = null) {
       if (!tracks || !tracks.length) return;
       if (!station) { S.station = null; stationRun++; }
@@ -985,6 +1399,11 @@ const player = (() => {
   audio.addEventListener('error', () => {
     const t = cur(); if (!t || !audio.src) return;
     const code = audio.error && audio.error.code;
+    if (usingSaved && code !== 2 && offline.has(t)) {   // downloaded copy won't play: stream it if we can, else move on
+      const at = base + audio.currentTime;
+      if (!canStream(t) || !S.conn[t._s]) return skipToPlayable();
+      usingSaved = false; triedTranscode = true; return setSrc(streamUrl(t, true, at), 0, at);
+    }
     if (usingSaved && code !== 2) {          // saved copy won't play: drop it and stream instead
       const e = pre.get(keyOf(t)); if (e) { if (e.url) URL.revokeObjectURL(e.url); e.url = null; e.state = 'failed'; e.tries = 9; }
       usingSaved = false; triedTranscode = true;
@@ -1043,6 +1462,12 @@ const actions = {
   toggleShuffle: () => player.toggleShuffle(),
   toggleQueue: () => { const q = $('#queue'); q.hidden = !q.hidden; if (!q.hidden) player.drawQueue(); },
   clearQueue: () => player.clear(),
+  toggleOffline: () => { store.set('offlineMode', !store.get('offlineMode', false)); if (!isOffline()) offline.run(); location.hash = '#/home'; route(); },
+  shuffleDownloads: async () => { await offline.ready(); const all = offline.tracks(); if (all.length) { player.play(all, 0, true); location.hash = '#/now'; } },
+  pickFiles: () => { const f = $('#filePick'); if (f) { f.value = ''; f.click(); } },
+  removeAllDownloads: () => { const b = document.querySelector('[data-act=removeAllDownloads]');
+    if (b && !b.dataset.confirm) { b.dataset.confirm = 1; b.textContent = 'tap again to remove everything'; return; }
+    offline.removeAll().then(route); },
 };
 
 document.addEventListener('change', e => {
@@ -1059,6 +1484,11 @@ document.addEventListener('click', e => {
     const all = store.get('manual', {}); if (v) all[sid] = /^https?:\/\//.test(v) ? v : 'https://' + v; else delete all[sid]; store.set('manual', all);
     delete S.conn[sid]; const s = S.servers.find(x => x.clientIdentifier === sid); return s && connectBox(s);
   }
+  const dl = e.target.closest('[data-dl]'); if (dl) return onDownloadTap(dl);
+  const rs = e.target.closest('[data-rmset]'); if (rs) { e.stopPropagation();
+    if (!rs.dataset.confirm) { rs.dataset.confirm = 1; rs.textContent = 'remove?'; setTimeout(() => { if (rs.isConnected) { delete rs.dataset.confirm; rs.textContent = '✕'; } }, 3000); return; }
+    return offline.removeSet(rs.dataset.rmset).then(route); }
+  const sk = e.target.closest('[data-pickskin]'); if (sk) { setSkin(sk.dataset.pickskin); document.querySelectorAll('.skin').forEach(b => b.classList.toggle('on', b === sk)); return; }
   const qrm = e.target.closest('[data-qrm]'); if (qrm) { e.stopPropagation(); return player.remove(+qrm.dataset.qrm); }
   const qp = e.target.closest('[data-qpos]'); if (qp) return player.jump(+qp.dataset.qpos);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) { e.preventDefault(); return actions[a.dataset.act](); }
@@ -1095,4 +1525,9 @@ document.addEventListener('error', e => {
   const im = e.target; if (im.tagName !== 'IMG') return;
   if (im.dataset.fallback && !im.src.endsWith(im.dataset.fallback)) im.src = im.dataset.fallback; else im.removeAttribute('src');
 }, true);
+// signal comes and goes: switch Home between the normal menu and downloads
+['online', 'offline'].forEach(ev => window.addEventListener(ev, () => {
+  if (!store.get('offlineMode', false) && /^#\/(home|downloads|search)?$/.test(location.hash || '#/')) route();
+  if (ev === 'online') offline.run();
+}));
 route();
