@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.1.0';
+const APP = 'Chibimonk', VER = '1.1.1';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -240,6 +240,7 @@ async function pms(serverId, path, params = {}) {
 }
 const tag = (serverId, items) => (items || []).map(m => ({ ...m, _s: serverId }));
 
+const ART_BIG = 600;                               // one size for Now Playing + lock screen, so it's fetched once
 function img(m, thumb, size = 300) {
   if (m && m._cover) return m._cover;              // downloaded / device files keep their own cover
   const c = S.conn[m._s]; if (!c || !thumb) return '';
@@ -548,7 +549,7 @@ const views = {
   async now() {
     const t = player.current();
     if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br>${isOffline() ? '<a class="btn" href="#/home">Play downloads</a>' : '<a class="btn" href="#/stations">Pick a station</a>'}</div>`; return; }
-    const art = img(t, t.parentThumb || t.thumb, 900) || artUrl('cover');
+    const art = img(t, t.parentThumb || t.thumb, ART_BIG) || artUrl('cover');
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
     main().innerHTML = `<div class="now">
       <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
@@ -1188,7 +1189,7 @@ const player = (() => {
   const AHEAD = 3, MAX_BYTES = 450e6, BIG = 150e6;
   const pre = new Map();                      // key -> { state: loading|ready|failed, url, bytes, tries, retryAt, ctl }
   const keyOf = t => `${t._s}|${t.ratingKey}`;
-  let prefetching = false, base = 0, retries = 0, retryTimer = null, stallTimer = null, usingSaved = false;
+  let prefetching = false, prefetchTimer = null, base = 0, retries = 0, retryTimer = null, stallTimer = null, usingSaved = false;
   const MIME = { mp3: 'audio/mpeg', flac: 'audio/flac', mp4: 'audio/mp4', m4a: 'audio/mp4', aac: 'audio/mp4', alac: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg' };
   const partOf = t => t.Media && t.Media[0] && t.Media[0].Part && t.Media[0].Part[0];
   function needsTranscode(t) {
@@ -1211,6 +1212,18 @@ const player = (() => {
   function prune(keep) {
     const ks = new Set(keep.map(keyOf));
     for (const [k, e] of pre) if (!ks.has(k)) { try { e.ctl && e.ctl.abort(); } catch {} if (e.url) URL.revokeObjectURL(e.url); pre.delete(k); }
+  }
+  // Fetch the covers of the current and next songs ahead of time so artwork shows the moment a song starts
+  const artReady = new Map();
+  function preloadArt() {
+    for (const t of upcoming()) {
+      const th = t.parentThumb || t.thumb; if (!th || t._cover) continue;
+      for (const u of [img(t, th, ART_BIG), img(t, th, 120)]) {
+        if (!u || artReady.has(u)) continue;
+        const im = new Image(); im.decoding = 'async'; im.src = u; artReady.set(u, im);
+      }
+    }
+    while (artReady.size > 24) artReady.delete(artReady.keys().next().value);
   }
   const savedBytes = () => [...pre.values()].reduce((n, e) => n + (e.bytes || 0), 0);
   async function prefetch() {
@@ -1320,14 +1333,15 @@ const player = (() => {
       if (S.conn[t._s]) { triedTranscode = needsTranscode(t); usingSaved = false; setSrc(streamUrl(t, triedTranscode)); }
       else { audio.removeAttribute('src'); recover(); }
     }
-    prefetch();
+    preloadArt();
+    clearTimeout(prefetchTimer); prefetchTimer = setTimeout(prefetch, 4000);   // starts sooner, as soon as the song is playing
     if (S.station) rememberStationArt(S.station, t.parentThumb || t.thumb);
     ui();
     if (location.hash === '#/now') views.now();
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title, artist: t.originalTitle || t.grandparentTitle, album: t.parentTitle,
-        artwork: [{ src: img(t, t.parentThumb || t.thumb, 512), sizes: '512x512' }] });
+        artwork: [{ src: img(t, t.parentThumb || t.thumb, ART_BIG), sizes: ART_BIG + 'x' + ART_BIG }] });
     }
   }
   function ui() {
@@ -1411,8 +1425,10 @@ const player = (() => {
   audio.addEventListener('ended', () => {
     const t = cur(); if (!t) return;
     // A stream cut off by a dropout can look like the song ended early: pick up from there instead
-    const len = (t.duration || 0) / 1000;
-    if (!usingSaved && len > 30 && base + audio.currentTime < len - 8) return recover();
+    // (only for streams whose length the player can't know; Plex's listed length is often a bit off)
+    const len = (t.duration || 0) / 1000, d = audio.duration;
+    const reachedEnd = isFinite(d) && d > 0 && audio.currentTime >= d - 2 && (!triedTranscode || base + d >= len - 8);
+    if (!usingSaved && !reachedEnd && len > 30 && base + audio.currentTime < len - 8) return recover();
     scrobble(t); api.next();
   });
   audio.addEventListener('error', () => {
@@ -1434,10 +1450,14 @@ const player = (() => {
     recover();                               // network trouble: retry the same song, don't skip it
   });
   // Playback stuck waiting for data for 10 s while it should be playing
-  const armStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { if (!audio.paused && cur()) recover(); }, 10000); };
+  const armStall = () => {
+    clearTimeout(stallTimer); const at = audio.currentTime;
+    stallTimer = setTimeout(() => { if (!audio.paused && cur() && !audio.ended && audio.currentTime - at < 1 && audio.readyState < 3) recover(); }, 10000);
+  };
   audio.addEventListener('waiting', armStall);
   audio.addEventListener('stalled', () => { if (!audio.paused) armStall(); });
-  audio.addEventListener('playing', () => { clearTimeout(stallTimer); retries = 0; ui(); });
+  audio.addEventListener('playing', () => { clearTimeout(stallTimer); retries = 0; ui();
+    if (prefetchTimer) { clearTimeout(prefetchTimer); prefetchTimer = null; prefetch(); } });
   window.addEventListener('online', () => {
     flushScrobbles(); prefetch();
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; retries = Math.max(retries - 1, 0); recover(); }
