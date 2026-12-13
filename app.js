@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.1.1';
+const APP = 'Chibimonk', VER = '1.1.2';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -361,13 +361,36 @@ async function playStation(st) {
   } catch (e) { if (run === stationRun) player.setStatus(`Couldn't load ${st.title}: ${e.message}`); }
 }
 
+const artistOf = t => (t.originalTitle || t.grandparentTitle || '').toLowerCase();
+// Re-orders a shuffled list so the same artist doesn't come up again within the next few songs.
+// Artists with more songs left are picked a bit more often, so a big artist gets spread out instead of piling up at the end.
+function spreadArtists(list, artist) {
+  const rest = list.slice(), out = [], left = new Map();
+  for (const x of rest) { const a = artist(x); left.set(a, (left.get(a) || 0) + 1); }
+  const gap = Math.min(4, left.size - 1);
+  while (rest.length) {
+    const recent = new Set(out.slice(-Math.max(gap, 0)).map(artist));
+    const ok = []; for (let i = 0; i < rest.length && ok.length < 40; i++) if (!recent.has(artist(rest[i]))) ok.push(i);
+    let k = 0;
+    if (ok.length) { let sum = 0; for (const i of ok) sum += left.get(artist(rest[i])); let r = Math.random() * sum;
+      k = ok[ok.length - 1]; for (const i of ok) { r -= left.get(artist(rest[i])); if (r < 0) { k = i; break; } } }
+    const [x] = rest.splice(k, 1); out.push(x); left.set(artist(x), left.get(artist(x)) - 1);
+  }
+  return out;
+}
+
 /* ---------- audiobooks: any music-type library named like "Audiobooks" ---------- */
 async function shuffleEverything() {
   S.station = { sid: '', rk: 'all', title: 'shuffle all' }; stationRun++;
   location.hash = '#/now'; player.setStatus('Mixing everything…');
-  const per = Math.ceil(400 / Math.max(1, musicLibs().length));
-  const { items } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
+  const per = Math.ceil(1200 / Math.max(1, musicLibs().length));
+  const { items: pool } = await eachLib(async l => tag(l.serverId, (await pms(l.serverId, `/library/sections/${l.key}/all`,
     { type: 10, sort: 'random', 'X-Plex-Container-Start': 0, 'X-Plex-Container-Size': per })).Metadata));
+  // A big pool of random songs, then only a few per artist, so artists with lots of songs don't take over the mix
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const artists = new Set(pool.map(artistOf)), cap = Math.max(2, Math.ceil(400 / Math.max(1, artists.size)));
+  const seen = new Map(), items = [];
+  for (const t of pool) { const a = artistOf(t), n = seen.get(a) || 0; if (n < cap && items.length < 400) { seen.set(a, n + 1); items.push(t); } }
   if (items.length) player.play(items, 0, true, S.station); else player.setStatus('No songs found.');
 }
 
@@ -1311,7 +1334,7 @@ const player = (() => {
     if (shuffle) {
       order.splice(start, 1);
       for (let i = order.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [order[i], order[j]] = [order[j], order[i]]; }
-      order.unshift(start); pos = 0;
+      order.unshift(start); order = spreadArtists(order, i => artistOf(queue[i])); pos = 0;
     } else pos = start;
   }
   // offline and this song isn't downloaded: move on to the next one that is
