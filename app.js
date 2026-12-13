@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.0.0';
+const APP = 'Chibimonk', VER = '1.0.1';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -376,7 +376,7 @@ async function randomAlbums(n = 24) {
 }
 
 
-const pageHead = (artKey, title, sub = '') => `<div class="pagehead"><img src="art/${ART[artKey] || artKey}.webp" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}</div></div>`;
+const pageHead = (artKey, title, sub = '') => `<div class="pagehead"><img src="${artUrl(artKey)}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="muted">${sub}</div>` : ''}</div></div>`;
 /* ---------- A–Z jump bar (sticky, for long lists) ---------- */
 const AZ = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 const letterOf = t => { const c = (t || '').trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; };
@@ -418,7 +418,7 @@ function trackRows(tracks, { withArt = false, showArtist = false } = {}) {
   const cur = player.current();
   return `<ol class="tracks">${tracks.map((t, i) => `
     <li class="${withArt ? 'withart' : ''} ${cur && cur.ratingKey === t.ratingKey && cur._s === t._s ? 'playing' : ''}" data-play="${i}">
-      ${withArt ? `<img loading="lazy" src="${esc(img(t, t.parentThumb || t.thumb, 100) || 'art/radio-sm.webp')}" alt="" data-fallback="art/radio-sm.webp">` : `<span class="n">${t.index || i + 1}</span>`}
+      ${withArt ? `<img loading="lazy" src="${esc(img(t, t.parentThumb || t.thumb, 100) || artUrl('cover', true))}" alt="" data-fallback="${artUrl('cover', true)}">` : `<span class="n">${t.index || i + 1}</span>`}
       <div class="ellipsis"><div class="ellipsis">${esc(t.title)}</div>${showArtist || withArt ? `<div class="sub ellipsis">${esc(t.originalTitle || t.grandparentTitle)}${withArt && t.parentTitle ? ' · ' + esc(t.parentTitle) : ''}</div>` : ''}</div>
       <span class="d">${fmt(t.duration)}</span></li>`).join('')}</ol>`;
 }
@@ -544,12 +544,12 @@ const views = {
   async now() {
     const t = player.current();
     if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br>${isOffline() ? '<a class="btn" href="#/home">Play downloads</a>' : '<a class="btn" href="#/stations">Pick a station</a>'}</div>`; return; }
-    const art = img(t, t.parentThumb || t.thumb, 900) || 'art/radio.webp';
+    const art = img(t, t.parentThumb || t.thumb, 900) || artUrl('cover');
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
     main().innerHTML = `<div class="now">
       <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
       <div class="now-station">${S.station ? esc(S.station.title) : 'none'}</div>
-      <img class="now-art" src="${esc(art)}" alt="" data-fallback="art/radio.webp">
+      <img class="now-art" src="${esc(art)}" alt="" data-fallback="${artUrl('cover')}">
       <div class="now-title ellipsis">${esc(t.title)}</div>
       <div class="now-artist ellipsis">${esc(t.originalTitle || t.grandparentTitle || '')}</div>
       <div class="now-album ellipsis muted">${esc(t.parentTitle || '')}${t.parentYear ? ' · ' + t.parentYear : ''}</div>
@@ -570,7 +570,7 @@ const views = {
   async artists() {
     loading(); const data = await getArtists();
     const all = data.items.slice().sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-    main().innerHTML = `<div class="pagehead"><img src="art/vinyl.webp" alt=""><div><h1>Artists</h1><div class="muted" id="cnt"></div></div></div>
+    main().innerHTML = `<div class="pagehead"><img src="${artUrl('artists')}" alt=""><div><h1>Artists</h1><div class="muted" id="cnt"></div></div></div>
       <div class="toolbar"><input class="field grow" id="filter" type="search" placeholder="filter artists…" value="${esc(S.cache.artistQ || '')}"></div>
       ${azBar()}${errBox(data.errs)}<ul class="alist" id="alist"></ul>`;
     const draw = () => {
@@ -596,7 +596,7 @@ const views = {
     const [meta, kids] = await Promise.all([pms(sid, `/library/metadata/${rk}`), pms(sid, `/library/metadata/${rk}/children`)]);
     const a = tag(sid, meta.Metadata)[0] || {}; const albums = tag(sid, kids.Metadata).sort((x, y) => (y.year || 0) - (x.year || 0));
     const leaves = async () => tag(sid, (await pms(sid, `/library/metadata/${rk}/allLeaves`)).Metadata);
-    main().innerHTML = `${back()}<div class="hero"><img class="munkhero" src="art/vinyl.webp" alt="">
+    main().innerHTML = `${back()}<div class="hero"><img class="munkhero" src="${artUrl('artists')}" alt="">
       <div class="meta"><div class="muted">Artist</div><h1>${esc(a.title)}</h1><div class="muted">${albums.length} albums</div>
       <div class="actions"><button class="btn" data-act="playArtist">▶ Play all</button><button class="btn ghost" data-act="shuffleArtist">⤮ Shuffle</button>${dlButton(`artist|${sid}|${rk}`, { kind: 'artist', title: a.title || 'Artist', sub: 'artist' }, () => leaves())}</div></div></div>
       <h2>Albums</h2><div class="grid">${albums.map(m => card(m, 'album')).join('') || '<div class="empty">No albums.</div>'}</div>`;
@@ -685,7 +685,7 @@ const views = {
     const s = offline.set(id); if (!s) { location.hash = '#/downloads'; return; }
     const tracks = offline.setTracks(id);
     const cover = tracks.find(t => t._cover);
-    main().innerHTML = `${back()}<div class="hero">${cover ? `<img src="${esc(cover._cover)}" alt="">` : `<img class="munkhero" src="art/radio.webp" alt="">`}
+    main().innerHTML = `${back()}<div class="hero">${cover ? `<img src="${esc(cover._cover)}" alt="">` : `<img class="munkhero" src="${artUrl('cover')}" alt="">`}
       <div class="meta"><div class="muted">Downloaded</div><h1>${esc(s.title)}</h1><div class="muted">${esc(s.sub || '')} · ${tracks.length} songs</div>
       <div class="actions"><button class="btn" data-act="playAll">▶ Play</button><button class="btn ghost" data-act="shuffleAll">⤮ Shuffle</button></div></div></div>
       <div class="dlstatus"></div>${trackRows(tracks, { withArt: true })}`;
@@ -1100,8 +1100,8 @@ const SHAPES = {
 const ICONS = Object.fromEntries(Object.entries(SHAPES).map(([k, v]) => [k, chibi(v)]));
 // Keith's chipmunk art (art/*.webp) for menus
 const ART = { shuffle: 'acorn', artists: 'vinyl', stations: 'lantern', songs: 'radio', books: 'story', talk: 'story', language: 'armchair',
-  home: 'acorn', search: 'tutor', now: 'radio', settings: 'vinyl' };
-const pic = (k, cls = 'munk') => `<img class="${cls}" src="art/${ART[k] || 'acorn'}-sm.webp" alt="" draggable="false">`;
+  home: 'acorn', search: 'tutor', now: 'radio', settings: 'vinyl', cover: 'radio' };
+const pic = (k, cls = 'munk') => `<img class="${cls}" src="${artUrl(k, true)}" alt="" draggable="false">`;
 const BIG = k => pic(k);
 const shelfIcon = t => /language|lesson|learn|course|vocab|spanish|french|japanese|russian|german/i.test(t || '') ? 'language' : 'books';
 
@@ -1116,7 +1116,51 @@ const MASCOT = `<svg class="mascot" viewBox="0 0 120 110" width="104" height="96
   <path d="M55 78q5 5 10 0" stroke-width="2.6"/>
   <g class="m-note"><path d="M102 22v-14l10 3" stroke="#d4a24c" stroke-width="3"/><circle cx="98" cy="23" r="4.5" fill="#d4a24c" stroke="none"/></g>
 </svg>`;
-document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ART[a.dataset.tab]) ic.innerHTML = pic(a.dataset.tab, 'munk nav-munk'); });
+/* ---------- skin art: chipmunks only in Woodland; Matrix and Medieval get their own drawn icons ---------- */
+const G = '#00ff41', INK = '#3a2312', GOLD = '#d9a93f', RED = '#8e1b1b', PARCH = '#f3e4bd';
+const THEME_ART = {
+  matrix: {
+    _attrs: `fill="none" stroke="${G}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`,
+    home: `<rect x="6" y="10" width="52" height="44" rx="4" fill="#020d06"/><path d="M6 20h52"/><circle cx="12" cy="15" r="1.5" fill="${G}"/><path d="M16 31l8 6-8 6M30 44h14"/>`,
+    search: `<circle cx="27" cy="27" r="17" fill="#020d06"/><path d="M40 40l16 16" stroke-width="5"/><text x="27" y="32" font-family="monospace" font-size="13" font-weight="bold" fill="${G}" stroke="none" text-anchor="middle">01</text>`,
+    now: `<path d="M8 30v4M16 24v16M24 14v36M32 20v24M40 10v44M48 22v20M56 29v6" stroke-width="4"/>`,
+    settings: `<path d="M10 16h44M10 32h44M10 48h44"/><rect x="18" y="11" width="8" height="10" rx="2" fill="#000"/><rect x="38" y="27" width="8" height="10" rx="2" fill="#000"/><rect x="24" y="43" width="8" height="10" rx="2" fill="#000"/>`,
+    shuffle: `<path d="M8 20h10c8 0 12 4 16 12s8 12 16 12h6M8 44h10c4 0 7-1 9-4M37 24c2-3 5-4 9-4h10M50 14l6 6-6 6M50 38l6 6-6 6"/>`,
+    artists: `<path d="M14 8H8v48h6M50 8h6v48h-6"/><circle cx="32" cy="24" r="8"/><path d="M18 50c2-9 7-13 14-13s12 4 14 13"/>`,
+    stations: `<path d="M10 16h30M10 28h30M10 40h18"/><path d="M38 36l16 10-16 10z" fill="${G}"/>`,
+    songs: `<path d="M26 46V12l24-6v34"/><circle cx="19" cy="46" r="7"/><circle cx="43" cy="40" r="7"/>`,
+    books: `<path d="M32 16c-6-4-16-5-24-3v38c8-2 18-1 24 3 6-4 16-5 24-3V13c-8-2-18-1-24 3zM32 16v38"/><path d="M14 24h10M14 32h10M40 24h10M40 32h10" stroke-width="2"/>`,
+    language: `<path d="M8 12h48v30H28l-12 10V42H8z" fill="#020d06"/><text x="32" y="34" font-family="monospace" font-size="16" font-weight="bold" fill="${G}" stroke="none" text-anchor="middle">Aa</text>`,
+    cover: `<rect x="4" y="4" width="56" height="56" rx="6" fill="#031a0b" stroke-width="2"/><circle cx="32" cy="32" r="17"/><circle cx="32" cy="32" r="4" fill="${G}"/><path d="M10 12h10M44 52h10" stroke-width="2"/>`,
+  },
+  medieval: {
+    _attrs: `fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"`,
+    home: `<path d="M8 56V22h8v6h6v-6h4V12h12v10h4v6h6v-6h8v34z" fill="#e8d3a0"/><path d="M27 56V45a5 5 0 0 1 10 0v11" fill="${INK}"/><path d="M32 12V3l9 3.5-9 3.5" fill="${RED}"/><path d="M16 38h4M44 38h4"/>`,
+    search: `<path d="M12 48l26-26 6 6-26 26z" fill="${GOLD}"/><path d="M38 22l8-8 6 6-8 8z" fill="${RED}"/><path d="M46 14l4-4 6 6-4 4z" fill="${GOLD}"/><path d="M20 40l6 6"/>`,
+    now: `<ellipse cx="25" cy="41" rx="14" ry="17" transform="rotate(-45 25 41)" fill="${GOLD}"/><circle cx="25" cy="41" r="4" fill="${INK}"/><path d="M33 33l17-17" stroke-width="5"/><path d="M48 10l7 7" stroke="${RED}" stroke-width="5"/><path d="M17 49l26-26" stroke-width="1"/>`,
+    settings: `<path d="M32 6l22 8v14c0 14-9 24-22 30C19 52 10 42 10 28V14z" fill="${RED}"/><path d="M32 14v36M20 28h24" stroke="${GOLD}" stroke-width="4"/>`,
+    shuffle: `<path d="M12 8l34 38M52 8L18 46" stroke-width="4"/><path d="M36 48l12-12M28 48L16 36" stroke="${GOLD}" stroke-width="5"/><path d="M47 47l7 9M17 47l-7 9" stroke-width="4"/>`,
+    artists: `<path d="M8 46l4-28 12 14 8-20 8 20 12-14 4 28z" fill="${GOLD}"/><path d="M8 53h48" stroke-width="4"/><circle cx="32" cy="38" r="3.5" fill="${RED}"/><circle cx="20" cy="40" r="2.5" fill="#1f3d6b"/><circle cx="44" cy="40" r="2.5" fill="#1f3d6b"/>`,
+    stations: `<path d="M18 10h32a6 6 0 0 1 0 12h-4v28a6 6 0 0 1-6 6H12a6 6 0 0 1 0-12h6z" fill="${PARCH}"/><path d="M18 44V16a6 6 0 0 0-6-6 6 6 0 0 0 0 12h6M26 24h14M26 31h14M26 38h10"/><path d="M12 44a6 6 0 0 1 6 6"/>`,
+    songs: `<path d="M14 56V10c16 2 26 14 30 30l10 16z" fill="${GOLD}"/><path d="M21 54V16M28 54V19M35 54V27M42 54V40" stroke-width="1.5"/><circle cx="14" cy="10" r="3" fill="${RED}"/>`,
+    books: `<path d="M32 16c-6-4-16-5-24-3v38c8-2 18-1 24 3 6-4 16-5 24-3V13c-8-2-18-1-24 3z" fill="${PARCH}"/><path d="M32 16v38"/><path d="M14 23h12M14 29h12M14 35h9M38 23h12M38 29h12M38 35h9" stroke-width="1.5"/><path d="M44 13v14l3-3 3 3V13" fill="${RED}" stroke="${RED}"/>`,
+    language: `<path d="M54 6C36 9 22 22 17 43l6-1C31 30 42 19 54 6z" fill="${PARCH}"/><path d="M23 42c4-12 14-24 25-31" stroke-width="1.5"/><path d="M17 43l-6 13"/><path d="M8 58h24" stroke="${RED}" stroke-width="3"/>`,
+    cover: `<rect x="4" y="4" width="56" height="56" rx="4" fill="#e8d3a0" stroke="#b0812a"/><path d="M32 14l14 5v9c0 9-6 15-14 19-8-4-14-10-14-19v-9z" fill="${RED}"/><path d="M32 21v18M24 29h16" stroke="${GOLD}" stroke-width="3"/>`,
+  },
+};
+const artCache = {};
+// the picture for a menu/page/fallback slot in the current skin
+function artUrl(key, small) {
+  const sk = skin(), set = THEME_ART[sk];
+  if (!set) return `art/${ART[key] || 'acorn'}${small ? '-sm' : ''}.webp`;
+  const ck = sk + '|' + key;
+  return artCache[ck] || (artCache[ck] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" ${set._attrs}>${set[key] || set.cover}</svg>`));
+}
+function paintSkinArt() {
+  document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ART[a.dataset.tab]) ic.innerHTML = pic(a.dataset.tab, 'munk nav-munk'); });
+  const np = $('#npArt'); if (np) { np.dataset.fallback = artUrl('cover', true); if (!np.getAttribute('src') || /^art\/|^data:image\/svg/.test(np.getAttribute('src'))) player.ui(); }
+}
 
 /* ---------- router ---------- */
 async function route() {
@@ -1315,7 +1359,7 @@ const player = (() => {
     const t = cur(); $('#player').hidden = !t; if (!t) return;
     $('#npTitle').textContent = t.title;
     $('#npArtist').textContent = [t.originalTitle || t.grandparentTitle, t.parentTitle].filter(Boolean).join(' · ');
-    $('#npArt').src = img(t, t.parentThumb || t.thumb, 120) || 'art/radio-sm.webp';
+    $('#npArt').src = img(t, t.parentThumb || t.thumb, 120) || artUrl('cover', true);
     $('#ppBtn').textContent = audio.paused ? '▶' : '⏸';
     if ($('.pp2')) $('.pp2').textContent = audio.paused ? '▶' : '⏸';
     document.querySelectorAll('[data-act=toggleShuffle]').forEach(b => b.classList.toggle('on', shuffle));
@@ -1488,7 +1532,7 @@ document.addEventListener('click', e => {
   const rs = e.target.closest('[data-rmset]'); if (rs) { e.stopPropagation();
     if (!rs.dataset.confirm) { rs.dataset.confirm = 1; rs.textContent = 'remove?'; setTimeout(() => { if (rs.isConnected) { delete rs.dataset.confirm; rs.textContent = '✕'; } }, 3000); return; }
     return offline.removeSet(rs.dataset.rmset).then(route); }
-  const sk = e.target.closest('[data-pickskin]'); if (sk) { setSkin(sk.dataset.pickskin); document.querySelectorAll('.skin').forEach(b => b.classList.toggle('on', b === sk)); return; }
+  const sk = e.target.closest('[data-pickskin]'); if (sk) { setSkin(sk.dataset.pickskin); paintSkinArt(); document.querySelectorAll('.skin').forEach(b => b.classList.toggle('on', b === sk)); return; }
   const qrm = e.target.closest('[data-qrm]'); if (qrm) { e.stopPropagation(); return player.remove(+qrm.dataset.qrm); }
   const qp = e.target.closest('[data-qpos]'); if (qp) return player.jump(+qp.dataset.qpos);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) { e.preventDefault(); return actions[a.dataset.act](); }
@@ -1530,4 +1574,5 @@ document.addEventListener('error', e => {
   if (!store.get('offlineMode', false) && /^#\/(home|downloads|search)?$/.test(location.hash || '#/')) route();
   if (ev === 'online') offline.run();
 }));
+paintSkinArt();
 route();
