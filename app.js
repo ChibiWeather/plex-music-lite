@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.0.1';
+const APP = 'Chibimonk', VER = '1.1.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -22,7 +22,11 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xx
 const SKINS = {
   woodland: { name: 'Woodland', hello: 'what are we listening to?', bg: '#f7ead3', fg: '#5a3520', ac: '#d9822b', bar: '#5a3520', font: 'ui-rounded,system-ui,sans-serif', sample: 'Aa ♪' },
   matrix:   { name: 'Matrix', hello: '> signal found. pick a track', bg: '#000', fg: '#00ff41', ac: '#00ff41', bar: '#000000', font: 'ui-monospace,Menlo,monospace', sample: '01♪' },
-  medieval: { name: 'Medieval', hello: 'what tune shall the minstrels play?', bg: '#f1e4c3', fg: '#8e1b1b', ac: '#b0812a', bar: '#3a2312', font: 'Palatino,Georgia,serif', sample: 'Ꝥ ⚜' },
+  medieval: { name: 'Medieval', hello: 'what tune shall the minstrels play?', bg: '#f1e4c3', fg: '#8e1b1b', ac: '#b0812a', icon: '#f3d9a0', bar: '#3a2312', font: 'Palatino,Georgia,serif', sample: 'Ꝥ ⚜' },
+  retro:    { name: 'Retro 80s', hello: 'press play. feel the neon.', bg: 'linear-gradient(180deg,#2a0b4a,#ff2fb3)', fg: '#fff', ac: '#2de2ff', bar: '#12061f', font: 'system-ui,sans-serif', sample: '◢◤' },
+  ocean:    { name: 'Ocean', hello: 'drift away for a while', bg: 'linear-gradient(180deg,#1f7a8c,#0b2a33)', fg: '#e3f6f5', ac: '#4fd1c5', bar: '#082029', font: 'ui-rounded,system-ui,sans-serif', sample: '〰' },
+  space:    { name: 'Space', hello: 'tune in to the stars', bg: 'radial-gradient(circle at 30% 30%,#3b2a7a,#0b0b1e)', fg: '#ece8ff', ac: '#b18cff', bar: '#070716', font: 'system-ui,sans-serif', sample: '✦ ☾' },
+  minimal:  { name: 'Minimal', hello: 'what are we listening to?', bg: '#ffffff', fg: '#1d1d1f', ac: '#2f80ed', icon: '#4a90e2', bar: '#f5f5f7', font: '-apple-system,system-ui,sans-serif', sample: 'Aa' },
 };
 const skin = () => SKINS[store.get('skin')] ? store.get('skin') : 'woodland';
 function setSkin(k) {
@@ -733,7 +737,7 @@ const views = {
     let servers; try { servers = await loadServers(true); } catch (e) { if (e.status === 401) return signOut(); throw e; }
     main().innerHTML = `<h1>Settings</h1>
       <h2>skin</h2><div class="skins">${Object.entries(SKINS).map(([k, v]) => `<button class="skin${skin() === k ? ' on' : ''}" data-pickskin="${k}">
-        <span class="sw" style="background:${v.bg};color:${v.fg};border-color:${v.ac};font-family:${v.font}">${v.sample}</span><span>${esc(v.name)}</span></button>`).join('')}</div>
+        <span class="sw" style="background:${v.bg};border-color:${v.ac}"><img src="${k === 'woodland' ? 'art/acorn-sm.webp' : `art/skins/${k}/home-sm.webp`}" alt=""></span><span>${esc(v.name)}</span></button>`).join('')}</div>
       <h2>servers &amp; libraries</h2>
       <p class="muted">Changes apply right away. Only libraries named "Music" are mixed into music; everything else gets its own spot on home.</p>
       <div id="srvList">${servers.map(s => `<div class="server" data-sid="${esc(s.clientIdentifier)}">
@@ -1116,46 +1120,17 @@ const MASCOT = `<svg class="mascot" viewBox="0 0 120 110" width="104" height="96
   <path d="M55 78q5 5 10 0" stroke-width="2.6"/>
   <g class="m-note"><path d="M102 22v-14l10 3" stroke="#d4a24c" stroke-width="3"/><circle cx="98" cy="23" r="4.5" fill="#d4a24c" stroke="none"/></g>
 </svg>`;
-/* ---------- skin art: chipmunks only in Woodland; Matrix and Medieval get their own drawn icons ---------- */
-const G = '#00ff41', INK = '#3a2312', GOLD = '#d9a93f', RED = '#8e1b1b', PARCH = '#f3e4bd';
-const THEME_ART = {
-  matrix: {
-    _attrs: `fill="none" stroke="${G}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`,
-    home: `<rect x="6" y="10" width="52" height="44" rx="4" fill="#020d06"/><path d="M6 20h52"/><circle cx="12" cy="15" r="1.5" fill="${G}"/><path d="M16 31l8 6-8 6M30 44h14"/>`,
-    search: `<circle cx="27" cy="27" r="17" fill="#020d06"/><path d="M40 40l16 16" stroke-width="5"/><text x="27" y="32" font-family="monospace" font-size="13" font-weight="bold" fill="${G}" stroke="none" text-anchor="middle">01</text>`,
-    now: `<path d="M8 30v4M16 24v16M24 14v36M32 20v24M40 10v44M48 22v20M56 29v6" stroke-width="4"/>`,
-    settings: `<path d="M10 16h44M10 32h44M10 48h44"/><rect x="18" y="11" width="8" height="10" rx="2" fill="#000"/><rect x="38" y="27" width="8" height="10" rx="2" fill="#000"/><rect x="24" y="43" width="8" height="10" rx="2" fill="#000"/>`,
-    shuffle: `<path d="M8 20h10c8 0 12 4 16 12s8 12 16 12h6M8 44h10c4 0 7-1 9-4M37 24c2-3 5-4 9-4h10M50 14l6 6-6 6M50 38l6 6-6 6"/>`,
-    artists: `<path d="M14 8H8v48h6M50 8h6v48h-6"/><circle cx="32" cy="24" r="8"/><path d="M18 50c2-9 7-13 14-13s12 4 14 13"/>`,
-    stations: `<path d="M10 16h30M10 28h30M10 40h18"/><path d="M38 36l16 10-16 10z" fill="${G}"/>`,
-    songs: `<path d="M26 46V12l24-6v34"/><circle cx="19" cy="46" r="7"/><circle cx="43" cy="40" r="7"/>`,
-    books: `<path d="M32 16c-6-4-16-5-24-3v38c8-2 18-1 24 3 6-4 16-5 24-3V13c-8-2-18-1-24 3zM32 16v38"/><path d="M14 24h10M14 32h10M40 24h10M40 32h10" stroke-width="2"/>`,
-    language: `<path d="M8 12h48v30H28l-12 10V42H8z" fill="#020d06"/><text x="32" y="34" font-family="monospace" font-size="16" font-weight="bold" fill="${G}" stroke="none" text-anchor="middle">Aa</text>`,
-    cover: `<rect x="4" y="4" width="56" height="56" rx="6" fill="#031a0b" stroke-width="2"/><circle cx="32" cy="32" r="17"/><circle cx="32" cy="32" r="4" fill="${G}"/><path d="M10 12h10M44 52h10" stroke-width="2"/>`,
-  },
-  medieval: {
-    _attrs: `fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"`,
-    home: `<path d="M8 56V22h8v6h6v-6h4V12h12v10h4v6h6v-6h8v34z" fill="#e8d3a0"/><path d="M27 56V45a5 5 0 0 1 10 0v11" fill="${INK}"/><path d="M32 12V3l9 3.5-9 3.5" fill="${RED}"/><path d="M16 38h4M44 38h4"/>`,
-    search: `<path d="M12 48l26-26 6 6-26 26z" fill="${GOLD}"/><path d="M38 22l8-8 6 6-8 8z" fill="${RED}"/><path d="M46 14l4-4 6 6-4 4z" fill="${GOLD}"/><path d="M20 40l6 6"/>`,
-    now: `<ellipse cx="25" cy="41" rx="14" ry="17" transform="rotate(-45 25 41)" fill="${GOLD}"/><circle cx="25" cy="41" r="4" fill="${INK}"/><path d="M33 33l17-17" stroke-width="5"/><path d="M48 10l7 7" stroke="${RED}" stroke-width="5"/><path d="M17 49l26-26" stroke-width="1"/>`,
-    settings: `<path d="M32 6l22 8v14c0 14-9 24-22 30C19 52 10 42 10 28V14z" fill="${RED}"/><path d="M32 14v36M20 28h24" stroke="${GOLD}" stroke-width="4"/>`,
-    shuffle: `<path d="M12 8l34 38M52 8L18 46" stroke-width="4"/><path d="M36 48l12-12M28 48L16 36" stroke="${GOLD}" stroke-width="5"/><path d="M47 47l7 9M17 47l-7 9" stroke-width="4"/>`,
-    artists: `<path d="M8 46l4-28 12 14 8-20 8 20 12-14 4 28z" fill="${GOLD}"/><path d="M8 53h48" stroke-width="4"/><circle cx="32" cy="38" r="3.5" fill="${RED}"/><circle cx="20" cy="40" r="2.5" fill="#1f3d6b"/><circle cx="44" cy="40" r="2.5" fill="#1f3d6b"/>`,
-    stations: `<path d="M18 10h32a6 6 0 0 1 0 12h-4v28a6 6 0 0 1-6 6H12a6 6 0 0 1 0-12h6z" fill="${PARCH}"/><path d="M18 44V16a6 6 0 0 0-6-6 6 6 0 0 0 0 12h6M26 24h14M26 31h14M26 38h10"/><path d="M12 44a6 6 0 0 1 6 6"/>`,
-    songs: `<path d="M14 56V10c16 2 26 14 30 30l10 16z" fill="${GOLD}"/><path d="M21 54V16M28 54V19M35 54V27M42 54V40" stroke-width="1.5"/><circle cx="14" cy="10" r="3" fill="${RED}"/>`,
-    books: `<path d="M32 16c-6-4-16-5-24-3v38c8-2 18-1 24 3 6-4 16-5 24-3V13c-8-2-18-1-24 3z" fill="${PARCH}"/><path d="M32 16v38"/><path d="M14 23h12M14 29h12M14 35h9M38 23h12M38 29h12M38 35h9" stroke-width="1.5"/><path d="M44 13v14l3-3 3 3V13" fill="${RED}" stroke="${RED}"/>`,
-    language: `<path d="M54 6C36 9 22 22 17 43l6-1C31 30 42 19 54 6z" fill="${PARCH}"/><path d="M23 42c4-12 14-24 25-31" stroke-width="1.5"/><path d="M17 43l-6 13"/><path d="M8 58h24" stroke="${RED}" stroke-width="3"/>`,
-    cover: `<rect x="4" y="4" width="56" height="56" rx="4" fill="#e8d3a0" stroke="#b0812a"/><path d="M32 14l14 5v9c0 9-6 15-14 19-8-4-14-10-14-19v-9z" fill="${RED}"/><path d="M32 21v18M24 29h16" stroke="${GOLD}" stroke-width="3"/>`,
-  },
-};
-const artCache = {};
+/* ---------- skin art: chipmunks only in Woodland; every other skin uses Keith's object art (art/skins/<skin>/) ---------- */
+const SKIN_ART_KEY = { home: 'home', shuffle: 'home', artists: 'artists', stations: 'playlists', songs: 'playing', now: 'playing',
+  books: 'books', talk: 'books', language: 'search', search: 'search', cover: 'nocover' };
+// the Settings tab has no picture in the art set, so it gets a plain sliders icon in the skin's colour
+const settingsIcon = c => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"><path d="M12 18h40M12 32h40M12 46h40"/><circle cx="24" cy="18" r="5" fill="${c}"/><circle cx="42" cy="32" r="5" fill="${c}"/><circle cx="28" cy="46" r="5" fill="${c}"/></svg>`);
 // the picture for a menu/page/fallback slot in the current skin
 function artUrl(key, small) {
-  const sk = skin(), set = THEME_ART[sk];
-  if (!set) return `art/${ART[key] || 'acorn'}${small ? '-sm' : ''}.webp`;
-  const ck = sk + '|' + key;
-  return artCache[ck] || (artCache[ck] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" ${set._attrs}>${set[key] || set.cover}</svg>`));
+  const sk = skin();
+  if (sk === 'woodland') return `art/${ART[key] || 'acorn'}${small ? '-sm' : ''}.webp`;
+  if (key === 'settings') return settingsIcon(SKINS[sk].icon || SKINS[sk].ac);
+  return `art/skins/${sk}/${SKIN_ART_KEY[key] || 'nocover'}${small ? '-sm' : ''}.webp`;
 }
 function paintSkinArt() {
   document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ART[a.dataset.tab]) ic.innerHTML = pic(a.dataset.tab, 'munk nav-munk'); });

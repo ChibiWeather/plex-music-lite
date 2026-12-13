@@ -542,3 +542,154 @@ html[data-skin=medieval] #nav a.on .nav-munk{filter:drop-shadow(0 0 4px rgba(243
 html[data-skin=matrix] .pagehead img,html[data-skin=medieval] .pagehead img{width:84px;height:84px;padding:6px}
 html[data-skin=matrix] .nav-munk,html[data-skin=medieval] .nav-munk{width:28px;height:28px;margin:3px}
 html[data-skin=matrix] .hero img.munkhero,html[data-skin=medieval] .hero img.munkhero{padding:24px}
+
+/* ===== skins with object art (everything except Woodland): pictures are square scenes, show them as rounded tiles ===== */
+html[data-skin]:not([data-skin=woodland]) .pagehead img{width:96px;height:96px;padding:0;border-radius:20px;object-fit:cover;filter:none;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+html[data-skin]:not([data-skin=woodland]) .hero img.munkhero{padding:0;object-fit:cover;border-radius:16px;filter:none}
+html[data-skin]:not([data-skin=woodland]) .nav-munk{width:30px;height:30px;margin:2px;border-radius:8px;object-fit:cover;filter:none;opacity:.6}
+html[data-skin]:not([data-skin=woodland]) .nav-munk[src^="data:"]{border-radius:0}
+html[data-skin]:not([data-skin=woodland]) #nav a.on .nav-munk{opacity:1;filter:none;animation:none}
+html[data-skin=matrix] #nav a.on .nav-munk{box-shadow:0 0 0 1px var(--accent),0 0 10px rgba(0,255,65,.6)}
+html[data-skin]:not([data-skin=woodland]) .skin .sw img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+.skin .sw{overflow:hidden;padding:0}
+.skin .sw img{width:44px;height:44px;object-fit:contain}
+
+/* ===== skin: Retro 80s (synthwave neon: hot pink, electric blue, purple) ===== */
+html[data-skin=retro]{--bg:#16072b;--panel:#22103f;--panel2:#311657;--text:#fbe9ff;--muted:#b08fd8;--accent:#ff2fb3;--teal:#2de2ff;--leaf:#ff2fb3;--line:#3a1c62;--stripe:#2de2ff;--round:"Avenir Next","Futura",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+html[data-skin=retro],html[data-skin=retro] body{background-color:var(--bg);color:var(--text);font-family:"Avenir Next","Futura",system-ui,sans-serif}
+html[data-skin=retro] body{background-image:linear-gradient(180deg,transparent 60%,rgba(255,47,179,.10)),repeating-linear-gradient(90deg,rgba(45,226,255,.05) 0 1px,transparent 1px 48px);background-attachment:fixed}
+html[data-skin=retro] h1{color:var(--stripe);text-transform:uppercase;font-style:italic;letter-spacing:1px;text-shadow:0 0 10px rgba(45,226,255,.6)} html[data-skin=retro] h1::before{content:none;color:var(--accent)} html[data-skin=retro] h2,html[data-skin=retro] h2::before{color:var(--muted)} html[data-skin=retro] h2::before{content:none}
+html[data-skin=retro] .muted{color:var(--muted)}
+html[data-skin=retro] #nav{background:#0e0420;border-color:var(--line)} html[data-skin=retro] #nav a{color:#a77fd6} html[data-skin=retro] #nav a.on{background:rgba(255,47,179,.15);color:#ff8ad8} html[data-skin=retro] #nav .brand{color:#ff8ad8} html[data-skin=retro] #nav .brand::before{color:var(--accent)}
+@media (max-width:800px){html[data-skin=retro] #nav a.on{background:none;color:#ff8ad8}}
+html[data-skin=retro] #nav a span:last-child{font-family:"Avenir Next","Futura",system-ui,sans-serif}
+html[data-skin=retro] .field{background:#0e0420;border-color:var(--line);color:var(--text)} html[data-skin=retro] .field::placeholder{color:var(--muted)}
+html[data-skin=retro] .btn{background:var(--accent);color:#fff;box-shadow:0 0 14px rgba(255,47,179,.5)} html[data-skin=retro] .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);box-shadow:none}
+html[data-skin=retro] .back{color:var(--muted)} html[data-skin=retro] .back:hover{color:var(--text)}
+html[data-skin=retro] .server,html[data-skin=retro] .notice,html[data-skin=retro] .switchrow{background:var(--panel);border:1px solid var(--line)}
+html[data-skin=retro] .err{color:#ff6b81} html[data-skin=retro] .linkish{color:var(--accent)}
+html[data-skin=retro] .ht-name{font-family:"Avenir Next","Futura",system-ui,sans-serif;color:var(--stripe);font-style:italic;text-transform:uppercase;letter-spacing:1px;background:linear-gradient(180deg,#2de2ff 10%,#ff2fb3 90%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px rgba(255,47,179,.5))} html[data-skin=retro] .ht-name::after{content:none;color:var(--accent)} html[data-skin=retro] .ht-sub{font-family:"Avenir Next","Futura",system-ui,sans-serif;color:var(--muted)}
+html[data-skin=retro] .home-menu,html[data-skin=retro] .home-menu .hname,html[data-skin=retro] .home-menu .hhint{font-family:"Avenir Next","Futura",system-ui,sans-serif}
+html[data-skin=retro] .home-menu a{color:var(--text);border-color:var(--line)} html[data-skin=retro] .home-menu a:hover{background:var(--panel)} html[data-skin=retro] .home-menu .hgo{color:var(--accent)}
+html[data-skin=retro] .alist{font-family:"Avenir Next","Futura",system-ui,sans-serif} html[data-skin=retro] .alist li{color:var(--text);border-color:var(--line)} html[data-skin=retro] .alist li:hover{background:var(--panel)} html[data-skin=retro] .alist li.aletter{color:var(--accent)}
+html[data-skin=retro] .srow{border-color:var(--line)} html[data-skin=retro] .srow:nth-child(even){background:rgba(255,47,179,.05)} html[data-skin=retro] .srow:hover{background:var(--panel)} html[data-skin=retro] .sname{color:var(--text);font-family:"Avenir Next","Futura",system-ui,sans-serif} html[data-skin=retro] .snow{color:var(--accent)}
+html[data-skin=retro] .sart,html[data-skin=retro] .sart.ph,html[data-skin=retro] .card .art,html[data-skin=retro] .tracks img,html[data-skin=retro] .rows img,html[data-skin=retro] .hero img{background:var(--panel2);color:var(--muted)}
+html[data-skin=retro] .tracks li:hover,html[data-skin=retro] .rows li:hover{background:var(--panel)} html[data-skin=retro] .tracks li.playing{color:var(--accent)} html[data-skin=retro] .tracks .n,html[data-skin=retro] .tracks .d,html[data-skin=retro] .tracks .sub{color:var(--muted)}
+html[data-skin=retro] #player{background:#0e0420;border-color:var(--line);color:#ff8ad8} html[data-skin=retro] #player .muted,html[data-skin=retro] #player .np-seek{color:#a77fd6}
+html[data-skin=retro] .np-controls button:hover{background:var(--panel2)} html[data-skin=retro] .np-controls button.big{background:var(--accent);color:#fff}
+html[data-skin=retro] #queue{background:var(--bg);border-color:var(--line)} html[data-skin=retro] #queueList li.cur{color:var(--accent)}
+html[data-skin=retro] .now-bg{filter:blur(70px) brightness(.5);opacity:.5}
+html[data-skin=retro] .now-art{background:var(--panel2);box-shadow:0 0 40px rgba(255,47,179,.35)}
+html[data-skin=retro] .now-title{color:var(--stripe);font-family:"Avenir Next","Futura",system-ui,sans-serif;text-shadow:0 0 12px rgba(45,226,255,.6)} html[data-skin=retro] .now-artist{color:var(--text)} html[data-skin=retro] .now-station,html[data-skin=retro] .now-station::before{color:var(--muted)}
+html[data-skin=retro] .now-controls button{color:var(--text)} html[data-skin=retro] .now-controls button.big{background:var(--accent);color:#fff;box-shadow:0 0 18px rgba(255,47,179,.6)}
+html[data-skin=retro] .chip{background:var(--panel);color:var(--text);border:1px solid var(--line)} html[data-skin=retro] .chip.on{background:var(--accent);color:#fff}
+html[data-skin=retro] input[type=range],html[data-skin=retro] #player input[type=range]{accent-color:var(--accent)}
+html[data-skin=retro] .azbar{background:var(--bg);border-color:var(--line);font-family:"Avenir Next","Futura",system-ui,sans-serif} html[data-skin=retro] .azbar button{color:var(--accent)} html[data-skin=retro] .azbar button.off{color:#4a2a72}
+html[data-skin=retro] .tracks .n,html[data-skin=retro] .tracks .d,html[data-skin=retro] .np-seek,html[data-skin=retro] .now-album,html[data-skin=retro] .field,html[data-skin=retro] .chip,html[data-skin=retro] .dlstatus,html[data-skin=retro] .mono{font-family:"Avenir Next","Futura",system-ui,sans-serif}
+html[data-skin=retro] ::selection{background:var(--accent);color:#fff}
+
+/* ===== skin: Ocean (calm deep teal) ===== */
+html[data-skin=ocean]{--bg:#0b2a33;--panel:#10394a;--panel2:#164b5e;--text:#e3f6f5;--muted:#8fbfc4;--accent:#4fd1c5;--teal:#9be7e0;--leaf:#4fd1c5;--line:#1d4d5c;--stripe:#bdf0ea;--round:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+html[data-skin=ocean],html[data-skin=ocean] body{background-color:var(--bg);color:var(--text);font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif}
+html[data-skin=ocean] body{background-image:linear-gradient(180deg,rgba(79,209,197,.10),transparent 40%),radial-gradient(ellipse at 50% -10%,rgba(190,240,235,.18),transparent 60%);background-attachment:fixed}
+html[data-skin=ocean] h1{color:var(--stripe);} html[data-skin=ocean] h1::before{content:none;color:var(--accent)} html[data-skin=ocean] h2,html[data-skin=ocean] h2::before{color:var(--muted)} html[data-skin=ocean] h2::before{content:none}
+html[data-skin=ocean] .muted{color:var(--muted)}
+html[data-skin=ocean] #nav{background:#082029;border-color:var(--line)} html[data-skin=ocean] #nav a{color:#7fb3b8} html[data-skin=ocean] #nav a.on{background:rgba(79,209,197,.12);color:#bdf0ea} html[data-skin=ocean] #nav .brand{color:#bdf0ea} html[data-skin=ocean] #nav .brand::before{color:var(--accent)}
+@media (max-width:800px){html[data-skin=ocean] #nav a.on{background:none;color:#bdf0ea}}
+html[data-skin=ocean] #nav a span:last-child{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif}
+html[data-skin=ocean] .field{background:#082029;border-color:var(--line);color:var(--text)} html[data-skin=ocean] .field::placeholder{color:var(--muted)}
+html[data-skin=ocean] .btn{background:var(--accent);color:#062026;} html[data-skin=ocean] .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);box-shadow:none}
+html[data-skin=ocean] .back{color:var(--muted)} html[data-skin=ocean] .back:hover{color:var(--text)}
+html[data-skin=ocean] .server,html[data-skin=ocean] .notice,html[data-skin=ocean] .switchrow{background:var(--panel);border:1px solid var(--line)}
+html[data-skin=ocean] .err{color:#ff6b81} html[data-skin=ocean] .linkish{color:var(--accent)}
+html[data-skin=ocean] .ht-name{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;color:var(--stripe);font-weight:800} html[data-skin=ocean] .ht-name::after{content:" 〰";color:var(--accent)} html[data-skin=ocean] .ht-sub{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;color:var(--muted)}
+html[data-skin=ocean] .home-menu,html[data-skin=ocean] .home-menu .hname,html[data-skin=ocean] .home-menu .hhint{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif}
+html[data-skin=ocean] .home-menu a{color:var(--text);border-color:var(--line)} html[data-skin=ocean] .home-menu a:hover{background:var(--panel)} html[data-skin=ocean] .home-menu .hgo{color:var(--accent)}
+html[data-skin=ocean] .alist{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif} html[data-skin=ocean] .alist li{color:var(--text);border-color:var(--line)} html[data-skin=ocean] .alist li:hover{background:var(--panel)} html[data-skin=ocean] .alist li.aletter{color:var(--accent)}
+html[data-skin=ocean] .srow{border-color:var(--line)} html[data-skin=ocean] .srow:nth-child(even){background:rgba(79,209,197,.04)} html[data-skin=ocean] .srow:hover{background:var(--panel)} html[data-skin=ocean] .sname{color:var(--text);font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif} html[data-skin=ocean] .snow{color:var(--accent)}
+html[data-skin=ocean] .sart,html[data-skin=ocean] .sart.ph,html[data-skin=ocean] .card .art,html[data-skin=ocean] .tracks img,html[data-skin=ocean] .rows img,html[data-skin=ocean] .hero img{background:var(--panel2);color:var(--muted)}
+html[data-skin=ocean] .tracks li:hover,html[data-skin=ocean] .rows li:hover{background:var(--panel)} html[data-skin=ocean] .tracks li.playing{color:var(--accent)} html[data-skin=ocean] .tracks .n,html[data-skin=ocean] .tracks .d,html[data-skin=ocean] .tracks .sub{color:var(--muted)}
+html[data-skin=ocean] #player{background:#082029;border-color:var(--line);color:#bdf0ea} html[data-skin=ocean] #player .muted,html[data-skin=ocean] #player .np-seek{color:#7fb3b8}
+html[data-skin=ocean] .np-controls button:hover{background:var(--panel2)} html[data-skin=ocean] .np-controls button.big{background:var(--accent);color:#062026}
+html[data-skin=ocean] #queue{background:var(--bg);border-color:var(--line)} html[data-skin=ocean] #queueList li.cur{color:var(--accent)}
+html[data-skin=ocean] .now-bg{filter:blur(70px) brightness(.5);opacity:.5}
+html[data-skin=ocean] .now-art{background:var(--panel2);box-shadow:0 18px 40px rgba(0,0,0,.4)}
+html[data-skin=ocean] .now-title{color:var(--stripe);font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif;} html[data-skin=ocean] .now-artist{color:var(--text)} html[data-skin=ocean] .now-station,html[data-skin=ocean] .now-station::before{color:var(--muted)}
+html[data-skin=ocean] .now-controls button{color:var(--text)} html[data-skin=ocean] .now-controls button.big{background:var(--accent);color:#062026;}
+html[data-skin=ocean] .chip{background:var(--panel);color:var(--text);border:1px solid var(--line)} html[data-skin=ocean] .chip.on{background:var(--accent);color:#062026}
+html[data-skin=ocean] input[type=range],html[data-skin=ocean] #player input[type=range]{accent-color:var(--accent)}
+html[data-skin=ocean] .azbar{background:var(--bg);border-color:var(--line);font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif} html[data-skin=ocean] .azbar button{color:var(--accent)} html[data-skin=ocean] .azbar button.off{color:#2c5e6b}
+html[data-skin=ocean] .tracks .n,html[data-skin=ocean] .tracks .d,html[data-skin=ocean] .np-seek,html[data-skin=ocean] .now-album,html[data-skin=ocean] .field,html[data-skin=ocean] .chip,html[data-skin=ocean] .dlstatus,html[data-skin=ocean] .mono{font-family:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif}
+html[data-skin=ocean] ::selection{background:var(--accent);color:#062026}
+
+/* ===== skin: Space (navy, violet, starfield) ===== */
+html[data-skin=space]{--bg:#0b0b1e;--panel:#15153a;--panel2:#20204f;--text:#ece8ff;--muted:#9a93c9;--accent:#b18cff;--teal:#7ad7ff;--leaf:#b18cff;--line:#26265e;--stripe:#d9ccff;--round:system-ui,-apple-system,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+html[data-skin=space],html[data-skin=space] body{background-color:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif}
+html[data-skin=space] body{background-image:radial-gradient(1px 1px at 12% 18%,#fff8,transparent),radial-gradient(1px 1px at 72% 12%,#fff6,transparent),radial-gradient(1.5px 1.5px at 40% 70%,#fff5,transparent),radial-gradient(1px 1px at 88% 60%,#fff7,transparent),radial-gradient(1px 1px at 25% 85%,#fff5,transparent),radial-gradient(ellipse at 80% 0%,rgba(122,80,220,.25),transparent 55%),radial-gradient(ellipse at 0% 100%,rgba(60,120,220,.18),transparent 55%);background-attachment:fixed}
+html[data-skin=space] h1{color:var(--stripe);letter-spacing:.5px} html[data-skin=space] h1::before{content:none;color:var(--accent)} html[data-skin=space] h2,html[data-skin=space] h2::before{color:var(--muted)} html[data-skin=space] h2::before{content:none}
+html[data-skin=space] .muted{color:var(--muted)}
+html[data-skin=space] #nav{background:#070716;border-color:var(--line)} html[data-skin=space] #nav a{color:#8a84bd} html[data-skin=space] #nav a.on{background:rgba(177,140,255,.14);color:#d9ccff} html[data-skin=space] #nav .brand{color:#d9ccff} html[data-skin=space] #nav .brand::before{color:var(--accent)}
+@media (max-width:800px){html[data-skin=space] #nav a.on{background:none;color:#d9ccff}}
+html[data-skin=space] #nav a span:last-child{font-family:system-ui,-apple-system,sans-serif}
+html[data-skin=space] .field{background:#070716;border-color:var(--line);color:var(--text)} html[data-skin=space] .field::placeholder{color:var(--muted)}
+html[data-skin=space] .btn{background:var(--accent);color:#120b2a;} html[data-skin=space] .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);box-shadow:none}
+html[data-skin=space] .back{color:var(--muted)} html[data-skin=space] .back:hover{color:var(--text)}
+html[data-skin=space] .server,html[data-skin=space] .notice,html[data-skin=space] .switchrow{background:var(--panel);border:1px solid var(--line)}
+html[data-skin=space] .err{color:#ff6b81} html[data-skin=space] .linkish{color:var(--accent)}
+html[data-skin=space] .ht-name{font-family:system-ui,-apple-system,sans-serif;color:var(--stripe);font-weight:300;letter-spacing:4px;text-transform:lowercase;text-shadow:0 0 16px rgba(177,140,255,.6)} html[data-skin=space] .ht-name::after{content:" ✦";color:var(--accent)} html[data-skin=space] .ht-sub{font-family:system-ui,-apple-system,sans-serif;color:var(--muted)}
+html[data-skin=space] .home-menu,html[data-skin=space] .home-menu .hname,html[data-skin=space] .home-menu .hhint{font-family:system-ui,-apple-system,sans-serif}
+html[data-skin=space] .home-menu a{color:var(--text);border-color:var(--line)} html[data-skin=space] .home-menu a:hover{background:var(--panel)} html[data-skin=space] .home-menu .hgo{color:var(--accent)}
+html[data-skin=space] .alist{font-family:system-ui,-apple-system,sans-serif} html[data-skin=space] .alist li{color:var(--text);border-color:var(--line)} html[data-skin=space] .alist li:hover{background:var(--panel)} html[data-skin=space] .alist li.aletter{color:var(--accent)}
+html[data-skin=space] .srow{border-color:var(--line)} html[data-skin=space] .srow:nth-child(even){background:rgba(177,140,255,.04)} html[data-skin=space] .srow:hover{background:var(--panel)} html[data-skin=space] .sname{color:var(--text);font-family:system-ui,-apple-system,sans-serif} html[data-skin=space] .snow{color:var(--accent)}
+html[data-skin=space] .sart,html[data-skin=space] .sart.ph,html[data-skin=space] .card .art,html[data-skin=space] .tracks img,html[data-skin=space] .rows img,html[data-skin=space] .hero img{background:var(--panel2);color:var(--muted)}
+html[data-skin=space] .tracks li:hover,html[data-skin=space] .rows li:hover{background:var(--panel)} html[data-skin=space] .tracks li.playing{color:var(--accent)} html[data-skin=space] .tracks .n,html[data-skin=space] .tracks .d,html[data-skin=space] .tracks .sub{color:var(--muted)}
+html[data-skin=space] #player{background:#070716;border-color:var(--line);color:#d9ccff} html[data-skin=space] #player .muted,html[data-skin=space] #player .np-seek{color:#8a84bd}
+html[data-skin=space] .np-controls button:hover{background:var(--panel2)} html[data-skin=space] .np-controls button.big{background:var(--accent);color:#120b2a}
+html[data-skin=space] #queue{background:var(--bg);border-color:var(--line)} html[data-skin=space] #queueList li.cur{color:var(--accent)}
+html[data-skin=space] .now-bg{filter:blur(70px) brightness(.5);opacity:.5}
+html[data-skin=space] .now-art{background:var(--panel2);box-shadow:0 0 50px rgba(177,140,255,.3)}
+html[data-skin=space] .now-title{color:var(--stripe);font-family:system-ui,-apple-system,sans-serif;font-weight:600} html[data-skin=space] .now-artist{color:var(--text)} html[data-skin=space] .now-station,html[data-skin=space] .now-station::before{color:var(--muted)}
+html[data-skin=space] .now-controls button{color:var(--text)} html[data-skin=space] .now-controls button.big{background:var(--accent);color:#120b2a;}
+html[data-skin=space] .chip{background:var(--panel);color:var(--text);border:1px solid var(--line)} html[data-skin=space] .chip.on{background:var(--accent);color:#120b2a}
+html[data-skin=space] input[type=range],html[data-skin=space] #player input[type=range]{accent-color:var(--accent)}
+html[data-skin=space] .azbar{background:var(--bg);border-color:var(--line);font-family:system-ui,-apple-system,sans-serif} html[data-skin=space] .azbar button{color:var(--accent)} html[data-skin=space] .azbar button.off{color:#33336b}
+html[data-skin=space] .tracks .n,html[data-skin=space] .tracks .d,html[data-skin=space] .np-seek,html[data-skin=space] .now-album,html[data-skin=space] .field,html[data-skin=space] .chip,html[data-skin=space] .dlstatus,html[data-skin=space] .mono{font-family:system-ui,-apple-system,sans-serif}
+html[data-skin=space] ::selection{background:var(--accent);color:#120b2a}
+
+/* ===== skin: Minimal (clean white, iTunes-like) ===== */
+html[data-skin=minimal]{--bg:#ffffff;--panel:#f5f5f7;--panel2:#e8e8ed;--text:#1d1d1f;--muted:#86868b;--accent:#2f80ed;--teal:#2f80ed;--leaf:#2f80ed;--line:#e5e5ea;--stripe:#1d1d1f;--round:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,monospace}
+html[data-skin=minimal],html[data-skin=minimal] body{background-color:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif}
+html[data-skin=minimal] body{}
+html[data-skin=minimal] h1{color:var(--stripe);font-weight:700;letter-spacing:-.3px} html[data-skin=minimal] h1::before{content:none;color:var(--accent)} html[data-skin=minimal] h2,html[data-skin=minimal] h2::before{color:var(--muted)} html[data-skin=minimal] h2::before{content:none}
+html[data-skin=minimal] .muted{color:var(--muted)}
+html[data-skin=minimal] #nav{background:#f5f5f7;border-color:var(--line)} html[data-skin=minimal] #nav a{color:#86868b} html[data-skin=minimal] #nav a.on{background:#e8e8ed;color:#1d1d1f} html[data-skin=minimal] #nav .brand{color:#1d1d1f} html[data-skin=minimal] #nav .brand::before{color:var(--accent)}
+@media (max-width:800px){html[data-skin=minimal] #nav a.on{background:none;color:#1d1d1f}}
+html[data-skin=minimal] #nav a span:last-child{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif}
+html[data-skin=minimal] .field{background:#f5f5f7;border-color:var(--line);color:var(--text)} html[data-skin=minimal] .field::placeholder{color:var(--muted)}
+html[data-skin=minimal] .btn{background:var(--accent);color:#fff;} html[data-skin=minimal] .btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);box-shadow:none}
+html[data-skin=minimal] .back{color:var(--muted)} html[data-skin=minimal] .back:hover{color:var(--text)}
+html[data-skin=minimal] .server,html[data-skin=minimal] .notice,html[data-skin=minimal] .switchrow{background:var(--panel);border:1px solid var(--line)}
+html[data-skin=minimal] .err{color:#d70015} html[data-skin=minimal] .linkish{color:var(--accent)}
+html[data-skin=minimal] .ht-name{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;color:var(--stripe);font-weight:700;letter-spacing:-1px} html[data-skin=minimal] .ht-name::after{content:none;color:var(--accent)} html[data-skin=minimal] .ht-sub{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;color:var(--muted)}
+html[data-skin=minimal] .home-menu,html[data-skin=minimal] .home-menu .hname,html[data-skin=minimal] .home-menu .hhint{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif}
+html[data-skin=minimal] .home-menu a{color:var(--text);border-color:var(--line)} html[data-skin=minimal] .home-menu a:hover{background:var(--panel)} html[data-skin=minimal] .home-menu .hgo{color:var(--accent)}
+html[data-skin=minimal] .alist{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif} html[data-skin=minimal] .alist li{color:var(--text);border-color:var(--line)} html[data-skin=minimal] .alist li:hover{background:var(--panel)} html[data-skin=minimal] .alist li.aletter{color:var(--accent)}
+html[data-skin=minimal] .srow{border-color:var(--line)} html[data-skin=minimal] .srow:nth-child(even){background:#fafafa} html[data-skin=minimal] .srow:hover{background:var(--panel)} html[data-skin=minimal] .sname{color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif} html[data-skin=minimal] .snow{color:var(--accent)}
+html[data-skin=minimal] .sart,html[data-skin=minimal] .sart.ph,html[data-skin=minimal] .card .art,html[data-skin=minimal] .tracks img,html[data-skin=minimal] .rows img,html[data-skin=minimal] .hero img{background:var(--panel2);color:var(--muted)}
+html[data-skin=minimal] .tracks li:hover,html[data-skin=minimal] .rows li:hover{background:var(--panel)} html[data-skin=minimal] .tracks li.playing{color:var(--accent)} html[data-skin=minimal] .tracks .n,html[data-skin=minimal] .tracks .d,html[data-skin=minimal] .tracks .sub{color:var(--muted)}
+html[data-skin=minimal] #player{background:#f5f5f7;border-color:var(--line);color:#1d1d1f} html[data-skin=minimal] #player .muted,html[data-skin=minimal] #player .np-seek{color:#86868b}
+html[data-skin=minimal] .np-controls button:hover{background:var(--panel2)} html[data-skin=minimal] .np-controls button.big{background:var(--accent);color:#fff}
+html[data-skin=minimal] #queue{background:var(--bg);border-color:var(--line)} html[data-skin=minimal] #queueList li.cur{color:var(--accent)}
+html[data-skin=minimal] .now-bg{display:none}
+html[data-skin=minimal] .now-art{background:var(--panel2);box-shadow:0 12px 30px rgba(0,0,0,.15)}
+html[data-skin=minimal] .now-title{color:var(--stripe);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;} html[data-skin=minimal] .now-artist{color:var(--text)} html[data-skin=minimal] .now-station,html[data-skin=minimal] .now-station::before{color:var(--muted)}
+html[data-skin=minimal] .now-controls button{color:var(--text)} html[data-skin=minimal] .now-controls button.big{background:var(--accent);color:#fff;}
+html[data-skin=minimal] .chip{background:var(--panel);color:var(--text);border:1px solid var(--line)} html[data-skin=minimal] .chip.on{background:var(--accent);color:#fff}
+html[data-skin=minimal] input[type=range],html[data-skin=minimal] #player input[type=range]{accent-color:var(--accent)}
+html[data-skin=minimal] .azbar{background:var(--bg);border-color:var(--line);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif} html[data-skin=minimal] .azbar button{color:var(--accent)} html[data-skin=minimal] .azbar button.off{color:#d2d2d7}
+html[data-skin=minimal] .tracks .n,html[data-skin=minimal] .tracks .d,html[data-skin=minimal] .np-seek,html[data-skin=minimal] .now-album,html[data-skin=minimal] .field,html[data-skin=minimal] .chip,html[data-skin=minimal] .dlstatus,html[data-skin=minimal] .mono{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif}
+html[data-skin=minimal] ::selection{background:var(--accent);color:#fff}
+html[data-skin=minimal] #nav{border-top:1px solid #e5e5ea}
+html[data-skin=minimal] #nav a.on .nav-munk{opacity:1}
+html[data-skin=minimal] .np-controls button.big{color:#fff}
+html[data-skin=minimal] .home-menu .cursor{display:none}
