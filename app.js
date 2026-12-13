@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.1.2';
+const APP = 'Chibimonk', VER = '1.2.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -326,13 +326,13 @@ async function getRootStations() {
     fetchRootStations().then(fresh => {
       if (!fresh.items.length) return;
       const changed = JSON.stringify(fresh.items) !== JSON.stringify(saved.items);
-      S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] });
+      S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] }); voice.playlists(fresh.items);
       if (changed && location.hash === '#/stations') views.stations();
     }).catch(() => {});
     return saved;
   }
   const fresh = await fetchRootStations();
-  S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] });
+  S.cache.rootStations = fresh; store.set('stations2', { items: fresh.items, errs: [] }); voice.playlists(fresh.items);
   return fresh;
 }
 
@@ -1592,5 +1592,38 @@ document.addEventListener('error', e => {
   if (!store.get('offlineMode', false) && /^#\/(home|downloads|search)?$/.test(location.hash || '#/')) route();
   if (ev === 'online') offline.run();
 }));
+
+/* ---------- Siri and Shortcuts (iPhone/iPad app only) ----------
+   The app's ChibiVoice plugin sends "command" events (shuffle, play, playlist, pause, next),
+   and gets the playlist names so Siri can say "Play Road Trip in Chibimonk". */
+const voice = (() => {
+  const C = window.Capacitor;
+  if (!(C && C.isNativePlatform && C.isNativePlatform() && C.registerPlugin && (C.PluginHeaders || []).some(h => h.name === 'ChibiVoice'))) return { playlists() {} };
+  const P = C.registerPlugin('ChibiVoice');
+  let last = '';
+  const playlists = items => {
+    const list = (items || []).map(st => ({ id: stationId(st), title: st.title || '' })).filter(x => x.title);
+    const key = JSON.stringify(list); if (key === last) return; last = key;
+    P.setPlaylists({ items: list }).catch(() => {});
+  };
+  const shuffleAll = () => isOffline() ? actions.shuffleDownloads() : shuffleEverything().catch(e => player.setStatus(`Couldn't mix your music: ${e.message}`));
+  const run = c => {
+    if (!c || !S.token) return;
+    if (c.action === 'pause') { if (player.current() && !player.paused()) player.toggle(); return; }
+    if (c.action === 'next') { if (player.current()) player.next(); return; }
+    if (c.action === 'play') { if (player.current()) { if (player.paused()) player.toggle(); location.hash = '#/now'; } else shuffleAll(); return; }
+    if (c.action === 'shuffle') return shuffleAll();
+    if (c.action === 'playlist' && c.id) {
+      const known = (S.cache.rootStations && S.cache.rootStations.items) || (store.get('stations2') || {}).items || [];
+      const st = known.find(x => stationId(x) === c.id);
+      if (st) return playStation(st);
+      const i = c.id.indexOf('|');
+      return playStation({ sid: c.id.slice(0, i), rk: c.id.slice(i + 1), title: c.title || 'playlist' });
+    }
+  };
+  P.addListener('command', run).catch(() => {});
+  const saved = store.get('stations2'); if (saved && saved.items) playlists(saved.items);
+  return { playlists };
+})();
 paintSkinArt();
 route();
