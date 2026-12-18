@@ -2,7 +2,7 @@
    No build step. Talks to plex.tv (sign-in, server list) and your Plex server(s) directly. */
 'use strict';
 
-const APP = 'Chibimonk', VER = '1.2.0';
+const APP = 'Chibimonk', VER = '1.3.0';
 const PLEX_TV = localStorage.getItem('pml.tvBase') || 'https://plex.tv';
 
 /* ---------- small helpers ---------- */
@@ -20,6 +20,7 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xx
 
 /* ---------- skins ---------- */
 const SKINS = {
+  collab:   { name: 'Collab Edition', hello: 'limited edition player · acorn dj inside', bg: 'linear-gradient(135deg,#a8e6da,#ffc2d9)', fg: '#2d2a3e', ac: '#ff6fa5', bar: '#bfeee4', font: 'ui-rounded,system-ui,sans-serif', sample: '✦♪' },
   woodland: { name: 'Woodland', hello: 'what are we listening to?', bg: '#f7ead3', fg: '#5a3520', ac: '#d9822b', bar: '#5a3520', font: 'ui-rounded,system-ui,sans-serif', sample: 'Aa ♪' },
   matrix:   { name: 'Matrix', hello: '> signal found. pick a track', bg: '#000', fg: '#00ff41', ac: '#00ff41', bar: '#000000', font: 'ui-monospace,Menlo,monospace', sample: '01♪' },
   medieval: { name: 'Medieval', hello: 'what tune shall the minstrels play?', bg: '#f1e4c3', fg: '#8e1b1b', ac: '#b0812a', icon: '#f3d9a0', bar: '#3a2312', font: 'Palatino,Georgia,serif', sample: 'Ꝥ ⚜' },
@@ -28,7 +29,11 @@ const SKINS = {
   space:    { name: 'Space', hello: 'tune in to the stars', bg: 'radial-gradient(circle at 30% 30%,#3b2a7a,#0b0b1e)', fg: '#ece8ff', ac: '#b18cff', bar: '#070716', font: 'system-ui,sans-serif', sample: '✦ ☾' },
   minimal:  { name: 'Minimal', hello: 'what are we listening to?', bg: '#ffffff', fg: '#1d1d1f', ac: '#2f80ed', icon: '#4a90e2', bar: '#f5f5f7', font: '-apple-system,system-ui,sans-serif', sample: 'Aa' },
 };
-const skin = () => SKINS[store.get('skin')] ? store.get('skin') : 'woodland';
+const skin = () => SKINS[store.get('skin')] ? store.get('skin') : 'collab';
+// 1.3.0: everyone gets the new Collab Edition look once; any skin can still be picked in Settings
+if (!store.get('collabIntro')) { store.set('collabIntro', 1); store.set('skin', 'collab'); }
+// skins that use Keith's chibi chipmunk art (every other skin uses object art only)
+const CHIBI_SKINS = ['woodland', 'collab'];
 function setSkin(k) {
   if (!SKINS[k]) return; store.set('skin', k);
   document.documentElement.dataset.skin = k;
@@ -485,7 +490,8 @@ const views = {
     if (!S.cache.libsChecked) { S.cache.libsChecked = 1; refreshAllLibs().then(ch => { if (ch && location.hash === '#/home') { const keep = S.cache.homeAlbums; libsChanged(); S.cache.libsChecked = 1; S.cache.homeAlbums = keep; views.home(); } }).catch(() => {}); }
     const row = (href, icon, name, hint, act) => `<a ${act ? `href="#" data-act="${act}"` : `href="${href}"`}><span class="hname">${name}</span><span class="muted hhint">${hint}</span><span class="hgo">›</span></a>`;
     main().innerHTML = `<div class="home">
-      <div class="hometitle">${skin() === 'matrix' ? '<canvas class="rain"></canvas>' : ''}<div class="ht-name">Chibimonk</div><div class="ht-sub">${esc(SKINS[skin()].hello)} <span class="cursor">▍</span></div></div>
+      ${skin() === 'collab' ? collabHead() : `<div class="hometitle">${skin() === 'matrix' ? '<canvas class="rain"></canvas>' : ''}<div class="ht-name">Chibimonk</div><div class="ht-sub">${esc(SKINS[skin()].hello)} <span class="cursor">▍</span></div></div>`}
+      ${skin() === 'collab' ? '<div class="dap-screen">' + dapStatus() : ''}
       <div class="home-menu">
         ${row('', 'shuffle', 'shuffle all', 'everything, mixed', 'shuffleEverything')}
         ${row('#/artists', 'artists', 'artists', '')}
@@ -494,7 +500,7 @@ const views = {
         ${shelves.map((l, i) => row(`#/shelf/${i}`, shelfIcon(l.title), esc(l.title.toLowerCase()), '')).join('')}
         <a href="#/downloads"><span class="hname">downloads</span><span class="muted hhint" id="dlhint">${offline.count() ? offline.count() + ' songs' : 'save music for offline'}</span><span class="hgo">›</span></a>
         ${t ? row('#/now', 'now', 'playing', esc(t.title)) : ''}
-      </div>
+      </div>${skin() === 'collab' ? '</div>' : ''}
       </div>`;
     if (skin() === 'matrix') startRain($('.rain'));
   },
@@ -574,10 +580,14 @@ const views = {
     if (!t) { main().innerHTML = `<div class="empty" style="text-align:center;padding-top:20vh">${esc(player.status() || 'Nothing playing yet.')}<br><br>${isOffline() ? '<a class="btn" href="#/home">Play downloads</a>' : '<a class="btn" href="#/stations">Pick a station</a>'}</div>`; return; }
     const art = img(t, t.parentThumb || t.thumb, ART_BIG) || artUrl('cover');
     const roots = (S.cache.rootStations && S.cache.rootStations.items) || [];
+    const collab = skin() === 'collab';
     main().innerHTML = `<div class="now">
       <div class="now-bg" style="background-image:url('${esc(art)}')"></div>
+      ${collab ? dapStatus(S.station ? S.station.title : 'now playing') : ''}
       <div class="now-station">${S.station ? esc(S.station.title) : 'none'}</div>
+      ${collab ? `<div class="now-stage${player.paused() ? ' paused' : ''}"><div class="now-disc"></div>` : ''}
       <img class="now-art" src="${esc(art)}" alt="" data-fallback="${artUrl('cover')}">
+      ${collab ? `<img class="now-sticker" src="art/${stickerFor(t)}.webp" alt="" draggable="false"></div>` : ''}
       <div class="now-title ellipsis">${esc(t.title)}</div>
       <div class="now-artist ellipsis">${esc(t.originalTitle || t.grandparentTitle || '')}</div>
       <div class="now-album ellipsis muted">${esc(t.parentTitle || '')}${t.parentYear ? ' · ' + t.parentYear : ''}</div>
@@ -761,7 +771,7 @@ const views = {
     let servers; try { servers = await loadServers(true); } catch (e) { if (e.status === 401) return signOut(); throw e; }
     main().innerHTML = `<h1>Settings</h1>
       <h2>skin</h2><div class="skins">${Object.entries(SKINS).map(([k, v]) => `<button class="skin${skin() === k ? ' on' : ''}" data-pickskin="${k}">
-        <span class="sw" style="background:${v.bg};border-color:${v.ac}"><img src="${k === 'woodland' ? 'art/acorn-sm.webp' : `art/skins/${k}/home-sm.webp`}" alt=""></span><span>${esc(v.name)}</span></button>`).join('')}</div>
+        <span class="sw" style="background:${v.bg};border-color:${v.ac}"><img src="${CHIBI_SKINS.includes(k) ? 'art/acorn-sm.webp' : `art/skins/${k}/home-sm.webp`}" alt=""></span><span>${esc(v.name)}</span></button>`).join('')}</div>
       <h2>servers &amp; libraries</h2>
       <p class="muted">Changes apply right away. Only libraries named "Music" are mixed into music; everything else gets its own spot on home.</p>
       <div id="srvList">${servers.map(s => `<div class="server" data-sid="${esc(s.clientIdentifier)}">
@@ -1152,7 +1162,7 @@ const settingsIcon = c => 'data:image/svg+xml;charset=utf-8,' + encodeURICompone
 // the picture for a menu/page/fallback slot in the current skin
 function artUrl(key, small) {
   const sk = skin();
-  if (sk === 'woodland') return `art/${ART[key] || 'acorn'}${small ? '-sm' : ''}.webp`;
+  if (CHIBI_SKINS.includes(sk)) return `art/${ART[key] || 'acorn'}${small ? '-sm' : ''}.webp`;
   if (key === 'settings') return settingsIcon(SKINS[sk].icon || SKINS[sk].ac);
   return `art/skins/${sk}/${SKIN_ART_KEY[key] || 'nocover'}${small ? '-sm' : ''}.webp`;
 }
@@ -1160,6 +1170,25 @@ function paintSkinArt() {
   document.querySelectorAll('#nav a[data-tab]').forEach(a => { const ic = a.querySelector('.ic'); if (ic && ART[a.dataset.tab]) ic.innerHTML = pic(a.dataset.tab, 'munk nav-munk'); });
   const np = $('#npArt'); if (np) { np.dataset.fallback = artUrl('cover', true); if (!np.getAttribute('src') || /^art\/|^data:image\/svg/.test(np.getAttribute('src'))) player.ui(); }
 }
+
+/* ---------- Collab Edition skin: the app dressed up like a limited-edition music player ---------- */
+const sparkle = (x, y, r, c) => `<path d="M${x} ${y - r}C${x + r * .18} ${y - r * .18} ${x + r * .18} ${y - r * .18} ${x + r} ${y}C${x + r * .18} ${y + r * .18} ${x + r * .18} ${y + r * .18} ${x} ${y + r}C${x - r * .18} ${y + r * .18} ${x - r * .18} ${y + r * .18} ${x - r} ${y}C${x - r * .18} ${y - r * .18} ${x - r * .18} ${y - r * .18} ${x} ${y - r}Z" fill="${c}"/>`;
+const SPARKLES = `<svg class="dap-sparkles" viewBox="0 0 300 120" preserveAspectRatio="none" aria-hidden="true">${sparkle(14, 16, 8, '#ffd36e')}${sparkle(178, 20, 6, '#ff8fbb')}${sparkle(196, 104, 5, '#ffd36e')}${sparkle(286, 108, 7, '#fff')}${sparkle(150, 64, 3, '#fff')}</svg>`;
+// little status line like on a real player: hi-res tag, clock, battery
+function dapStatus(label) {
+  const d = new Date(), hm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `<div class="dap-status"><span class="dap-tag">HI-RES</span><span class="dap-label ellipsis">${esc(label || 'menu')}</span><span class="dap-clock">${esc(hm)}</span><span class="dap-bat" aria-hidden="true"><i></i></span></div>`;
+}
+function collabHead() {
+  return `<div class="dap-head">${SPARKLES}
+    <div class="dap-text"><div class="dap-badge">LIMITED EDITION</div>
+      <div class="dap-name">Chibimonk <span class="dap-x">×</span> Acorn&nbsp;DJ</div>
+      <div class="dap-sub">${esc(SKINS.collab.hello)}</div></div>
+    <img class="dap-mascot" src="art/acorn.webp" alt="" draggable="false"></div>`;
+}
+// a different chibi chipmunk peeks out next to each song's cover
+const STICKERS = ['acorn', 'vinyl', 'lantern', 'radio'];
+const stickerFor = t => STICKERS[[...String(t.ratingKey || t.title || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % STICKERS.length];
 
 /* ---------- router ---------- */
 async function route() {
@@ -1374,6 +1403,7 @@ const player = (() => {
     $('#npArt').src = img(t, t.parentThumb || t.thumb, 120) || artUrl('cover', true);
     $('#ppBtn').textContent = audio.paused ? '▶' : '⏸';
     if ($('.pp2')) $('.pp2').textContent = audio.paused ? '▶' : '⏸';
+    if ($('.now-stage')) $('.now-stage').classList.toggle('paused', audio.paused);
     document.querySelectorAll('[data-act=toggleShuffle]').forEach(b => b.classList.toggle('on', shuffle));
     $('#shufBtn').classList.toggle('on', shuffle);
     document.querySelectorAll('.tracks li').forEach(li => {
